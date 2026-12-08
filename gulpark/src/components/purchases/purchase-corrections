@@ -1,0 +1,772 @@
+[
+    {
+        "id": "import-389",
+        "fields": "{\"12\":\"2026-11-26\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-legacy-34ea2a5a7c647b0d74520b686e849669fd7c92104a66c3fc561f633407ab012b-0",
+        "fields": "{\"12\":\"2026-11-26\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5445",
+        "fields": "{\"12\":\"2026-11-26\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3540",
+        "fields": "{\"12\":\"2026-11-26\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3521",
+        "fields": "{\"12\":\"2026-11-26\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-legacy-f2f435c69ae800b3b1fe2de63dc2d2137950494d51e55281ce06f3988666b405-0",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-legacy-5d66655fd66e40f39b2f90acc1b0e937339b4e09f1321bced7202c302885f5c2-0",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-legacy-46c212bdbc5c6a429e0ceb89a65cf10ff30ab313c0a7de38b2dbb24f90b5bde0-0",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-626e1385-0398-4988-aae4-ba9f5d9af8ae",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1958",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1685",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1634",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1635",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1636",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-2991",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-2992",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-2993",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3498",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3499",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3500",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-4942",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-4943",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-4925",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-4926",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-4927",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-388",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-362",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-315",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-294",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5449",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5446",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5473",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5409",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5389",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5444",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5362",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5443",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5352",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5332",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5325",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5307",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5284",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5279",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5248",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5225",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5252",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5134",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5132",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5057",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5036",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-4994",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-4981",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-2004",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-2000",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1943",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1896",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1878",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1861",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1819",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1783",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1720",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1712",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3468",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5277",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5127",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3466",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5062",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5345",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1919",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"Bank Transfer\",\"settlementChannel\":\"KCB Bank\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1872",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1713",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1513",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1482",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3418",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3492",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3505",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3506",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3507",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3508",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3509",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3510",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3511",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3512",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3472",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-3473",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-4924",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-1264",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-2890",
+        "fields": "{\"12\":\"2026-11-26\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Till\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5526",
+        "fields": "{\"2\":\"Coca-Cola Depot\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5525",
+        "fields": "{\"2\":\"Coca-Cola Depot\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5524",
+        "fields": "{\"2\":\"Coca-Cola Depot\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-b56ed162-dff3-4d7d-90de-8f5490abea6b",
+        "fields": "{\"2\":\"Sotik Central Stores Ltd\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-4288dc00-111e-403f-8422-84835f9bd4c8",
+        "fields": "{\"2\":\"Director\",\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 2
+    },
+    {
+        "id": "shared-5949b5c7-5d02-43dd-82d6-2cc8a37be896",
+        "fields": "{\"4\":\"4.56\",\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 2
+    },
+    {
+        "id": "shared-5e906cfc-68d2-48b5-baaa-d109351f0f29",
+        "fields": "{\"12\":\"2026-12-04\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-1be79464-c3bd-47f0-bb10-6da68f1ac78c",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-da464c83-3727-4b7f-8ab7-25e8eba3322a",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-1d8a8e38-55a1-4e76-8e62-29ef11acd5e5",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-c121e3de-0070-4637-a086-7e65a5130613",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-f9b51060-d29a-41ee-9eaa-6391ec267cc9",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5546",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5547",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5548",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5549",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5553",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5554",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "import-5555",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-ce6b7288-a72f-4649-83c4-38a0b6e66c84",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-af180c6d-b584-4895-8992-42ede47cfccf",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-c0154eb3-5904-4aeb-95bc-15d234342244",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-e1b3342d-563f-4950-884e-b500f1edbea3",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-bad95282-6ea8-4738-8bc9-468429c462c0",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-65d7ab64-062f-4d9e-98de-51a0401d2d6b",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-6bd149d4-df55-42b6-8c25-5b2d72e5f238",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-95f078b2-e2db-4369-9d0a-f6591596f109",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-8a786dc5-ac31-41d9-97ed-400c28accc02",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-64798e7c-e2b2-4b1c-877a-d0c01e0188ed",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-9e715224-96d7-4bac-afaa-99ee1f2e5fd5",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-4c7784e7-19d2-410d-9ea6-35a47a707f71",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-8e23ff87-47b1-41ac-9832-85b33f903861",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-f5d02727-1084-4bc3-b69d-a5810ba9fc02",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-d63f31cc-d940-4dae-b8b0-72a91b7c6fa0",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-e415857a-ee56-49a9-88eb-e1a9dd2e621c",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-9174ce91-fc50-4bd9-be10-521259aa4d1e",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-0ddb80e1-a2f8-4157-b1a0-ac9f6669fac4",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-a9c4c0ee-1f5b-4a02-b140-3fa4795e03c2",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-8f233b30-2be8-435f-9595-8a86dbe02f44",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-3ca8a9d6-bd49-453d-801c-d63a7944ea81",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-32a4d6c4-8aef-42e1-a95e-1c542c5d3e9d",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-cc7a6a0a-0c64-461a-8e08-b458d8a5c57e",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-7bcbebec-8d7d-4817-aa2f-7b7c3d1dabba",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-9a8facda-f176-4fdd-9ecc-46d42f40b54f",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-58a0bf23-6b38-4c6d-9615-7ff0604ff78e",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-678619f6-1579-4859-8703-ac1c169d7a66",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-ed8c68de-c71a-44a4-8bbb-85d112298e44",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-189f568f-d157-4c24-a7c2-fb42e725a622",
+        "fields": "{\"12\":\"2026-12-05\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-3863f6ca-b59e-4279-abbe-eb5db5880457",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-6d9669cb-1062-424d-a8e2-a5bfe9b72eff",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-b8940e4f-824f-4695-bda2-e9d8d5353b2e",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-8b183b73-5f07-4b1d-bc1f-6353d21283e0",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-a0e783ff-ef73-4e35-b339-b43cf89343f3",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-d70981c4-bb9e-4342-93c2-c4321c607974",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-e745bfaf-ee8e-4770-bcf8-4a80285c3633",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-c1ff3b68-4643-444b-98e1-02d6b86f0c0b",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-b9bcc38a-938e-4ca1-ab4a-118a19709b46",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-e274c578-222e-4cf4-8740-65ec358ce570",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-1bc2c834-84a1-4e9f-8c82-ed289a79ebd7",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-1ccd2ca1-e3e4-486c-833b-a7b64e1134ae",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-4bf6d55e-3606-4cb3-aab9-b9d51e714310",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-2dd349ea-9be6-4958-be12-5df0065e1a0c",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-d03177b0-ab77-45da-9db4-75347b2e040c",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-c0fc7f01-5e2d-48a6-89c2-7358e7adf9ba",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-1a73740f-e474-40b7-ba5b-5ce523c8895a",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    },
+    {
+        "id": "shared-88090855-6a58-4148-b93b-48e84f2aa86a",
+        "fields": "{\"12\":\"2026-12-08\",\"settlementMethod\":\"M-Pesa Payment\",\"settlementChannel\":\"Agent\"}",
+        "version": 1
+    }
+]
