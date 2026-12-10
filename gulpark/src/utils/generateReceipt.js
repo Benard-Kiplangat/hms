@@ -346,6 +346,21 @@ function buildReceiptLayout(receipt, doc, render = false) {
         { align: "center" }
       );
       y += 5;
+    } else {
+      drawText(
+        "PAYBILL NUMBER: 222111",
+        CENTER,
+        y,
+        { align: "center" }
+      );
+      y += 5;
+      drawText(
+        "ACCOUNT NUMBER: 646648",
+        CENTER,
+        y,
+        { align: "center" }
+      );
+      y += 5;
     }
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7);

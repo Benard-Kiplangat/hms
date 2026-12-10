@@ -81,6 +81,11 @@ export default function SaleList({
   const groupedCreditSales = useMemo(() => groupSales(creditSales), [creditSales]);
 
   const { currentUser } = useAuth();
+  const isOwner = currentUser?.role === "owner";
+  const isCashier = currentUser?.role === "cashier";
+  const canManagePayments = isCashier || isOwner;
+  const canEditSales = isCashier || isOwner;
+  const canDeleteSales = isOwner;
 
   const getPaymentInfo = (sale) => {
     let bulkTotal;
@@ -110,6 +115,10 @@ export default function SaleList({
     note = "",
     skipConfirm = false
   ) => {
+    if (!canManagePayments) {
+      alert("Only cashiers and owners can record payments.");
+      return false;
+    }
     if (isMarking) return false;
     const paymentAmount = Number(amount);
 
@@ -191,8 +200,125 @@ export default function SaleList({
     }
   };
 
+  const handleEditPayment = async (sale, index) => {
+    if (!canManagePayments) {
+      alert("Only cashiers and owners can edit payments.");
+      return false;
+    }
+    if (isMarking) return false;
+
+    const paymentInfo = getPaymentInfo(sale);
+    const history = [...paymentInfo.paymentHistory];
+    const existing = history[index];
+    if (!existing) return false;
+
+    const input = window.prompt(
+      "Enter the corrected payment amount:",
+      String(Number(existing.amount || 0))
+    );
+    if (input === null) return false;
+
+    const amount = Number(input);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      alert("Please enter a valid payment amount.");
+      return false;
+    }
+
+    const otherPaid = history.reduce(
+      (sum, item, itemIndex) =>
+        sum + (itemIndex === index ? 0 : Number(item.amount || 0)),
+      0
+    );
+    if (otherPaid + amount > paymentInfo.total) {
+      alert("Payment total cannot exceed the sale total.");
+      return false;
+    }
+
+    setIsMarking(true);
+    const now = new Date().toISOString();
+    history[index] = { ...existing, amount, updatedAt: now };
+    const isPaid = getPaymentHistoryTotal(history) >= paymentInfo.total;
+
+    try {
+      if (sale.isBulkGroup) {
+        for (const item of sale.items) {
+          await db.put({
+            ...item,
+            paymentHistory: history,
+            isCreditPaid: isPaid,
+            updatedAt: now,
+          });
+        }
+      } else {
+        await db.put({
+          ...sale,
+          paymentHistory: history,
+          isCreditPaid: isPaid,
+          updatedAt: now,
+        });
+      }
+      await handleLoadSales();
+      return true;
+    } catch (error) {
+      console.error("Failed to edit payment:", error);
+      alert("Failed to edit payment.");
+      return false;
+    } finally {
+      setIsMarking(false);
+    }
+  };
+
+  const handleDeletePayment = async (sale, index) => {
+    if (!canManagePayments) {
+      alert("Only cashiers and owners can delete payments.");
+      return false;
+    }
+    if (isMarking) return false;
+
+    const paymentInfo = getPaymentInfo(sale);
+    const history = [...paymentInfo.paymentHistory];
+    if (!history[index]) return false;
+    if (!window.confirm("Delete this recorded payment?")) return false;
+
+    setIsMarking(true);
+    const now = new Date().toISOString();
+    history.splice(index, 1);
+    const isPaid =
+      history.length > 0 &&
+      getPaymentHistoryTotal(history) >= paymentInfo.total;
+
+    try {
+      if (sale.isBulkGroup) {
+        for (const item of sale.items) {
+          await db.put({
+            ...item,
+            paymentHistory: history,
+            isCreditPaid: isPaid,
+            updatedAt: now,
+          });
+        }
+      } else {
+        await db.put({
+          ...sale,
+          paymentHistory: history,
+          isCreditPaid: isPaid,
+          updatedAt: now,
+        });
+      }
+      await handleLoadSales();
+      return true;
+    } catch (error) {
+      console.error("Failed to delete payment:", error);
+      alert("Failed to delete payment.");
+      return false;
+    } finally {
+      setIsMarking(false);
+    }
+  };
+
   // ---------- M-PESA prompt ----------
   const openMpesaPrompt = (entry, payment) => {
+    if (!canManagePayments) return;
     const first = entry.isBulkGroup ? entry.items[0] : entry;
     recordedRef.current = false;
     setRecordError("");
@@ -210,6 +336,10 @@ export default function SaleList({
   };
 
   const handleMpesaPrompt = () => {
+    if (!canManagePayments) {
+      alert("Only cashiers and owners can send payment prompts.");
+      return;
+    }
     if (!mpesaPrompt) return;
     recordedRef.current = false;
     setRecordError("");
@@ -316,7 +446,7 @@ export default function SaleList({
                         Print
                       </button>
                     )}
-                    {payment.balance > 0 && (
+                    {canManagePayments && payment.balance > 0 && (
                       <button
                         type="button"
                         disabled={isMarking}
@@ -330,7 +460,7 @@ export default function SaleList({
                         Prompt
                       </button>
                     )}
-                    {!isPaid && (
+                    {canManagePayments && !isPaid && (
                       <div
                         className="flex items-center gap-1"
                         onClick={(event) => event.stopPropagation()}
@@ -384,14 +514,16 @@ export default function SaleList({
                       </span>
                       <div className="flex items-center gap-3">
                         <span className="whitespace-nowrap">KES {formatWhole(s.total)}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleEditSale?.(s)}
-                          className="text-green-700 hover:underline"
-                        >
-                          Edit
-                        </button>
-                        {currentUser.role === "owner" && (
+                        {canEditSales && (
+                          <button
+                            type="button"
+                            onClick={() => handleEditSale?.(s)}
+                            className="text-green-700 hover:underline"
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {canDeleteSales && (
                           <>
                             <button
                               type="button"
@@ -435,7 +567,7 @@ export default function SaleList({
                       )}
                     </div>
 
-                    {payment.balance > 0 && (
+                    {canManagePayments && payment.balance > 0 && (
                       <div className="border-t py-1 mt-2 pt-2">
                         <div className="flex justify-center gap-2">
                           <input
@@ -534,7 +666,7 @@ export default function SaleList({
                   <div className="font-semibold text-gray-800">
                     {sale.quantity} × {sale.name}
                   </div>
-                  {payment.balance > 0 && (
+                  {canManagePayments && payment.balance > 0 && (
                     <button
                       type="button"
                       disabled={isMarking}
@@ -582,8 +714,30 @@ export default function SaleList({
                       {hEntry.note || "Additional Payment"} on {new Date(hEntry.date).toLocaleDateTimeString()}{" "}:
                             {hEntry.method ? `(${hEntry.method})` : ""}
                           </span>
-                          <span className="font-semibold text-green-600">
-                            KES {Number(hEntry.amount || 0).toLocaleString()}
+                          <span className="flex items-center gap-2">
+                            <span className="font-semibold text-green-600">
+                              KES {Number(hEntry.amount || 0).toLocaleString()}
+                            </span>
+                            {canManagePayments && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isMarking}
+                                  onClick={() => handleEditPayment(sale, index)}
+                                  className="text-blue-700 hover:underline"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isMarking}
+                                  onClick={() => handleDeletePayment(sale, index)}
+                                  className="text-red-700 hover:underline"
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
                           </span>
                         </div>
                       ))}
@@ -593,8 +747,38 @@ export default function SaleList({
                     </div>
                   </div>
 
-                  {payment.balance > 0 && (
+                  {canManagePayments && payment.balance > 0 && (
                     <div className="my-2 border-t pt-2">
+                      <div className="mb-2 flex justify-end">
+                        <select
+                          aria-label="Payment method for marking paid"
+                          id={`mark-paid-method-${sale._id}`}
+                          defaultValue="Cash"
+                          className="mr-2 rounded border bg-white px-2 py-1 text-xs"
+                        >
+                          <option value="Cash">Cash</option>
+                          <option value="M-Pesa Till">M-Pesa Till</option>
+                          <option value="M-Pesa Agent">M-Pesa Agent</option>
+                          <option value="KCB Paybill">KCB Paybill</option>
+                          <option value="Equity Paybill">Equity Paybill</option>
+                          <option value="Card">Bank Card</option>
+                          <option value="Bank Transfer">Bank transfer</option>
+                          <option value="Complimentary">Complimentary</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={isMarking}
+                          onClick={() => {
+                            const method =
+                              document.getElementById(`mark-paid-method-${sale._id}`)?.value ||
+                              "Cash";
+                            handleAddPayment(sale, payment.balance, method, "Marked paid");
+                          }}
+                          className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                        >
+                          {isMarking ? "Saving..." : "Mark paid"}
+                        </button>
+                      </div>
                       <div className="flex justify-center gap-2">
                         <input
                           type="number"
@@ -665,13 +849,15 @@ export default function SaleList({
                 </div>
                 <hr />
                 <div className="mt-1 flex gap-2">
-                  <button
-                    onClick={() => handleEditSale?.(sale)}
-                    className="text-green-700 text-sm"
-                  >
-                    Edit
-                  </button>
-                  {currentUser.role === "owner" && (
+                  {canEditSales && (
+                    <button
+                      onClick={() => handleEditSale?.(sale)}
+                      className="text-green-700 text-sm"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {canDeleteSales && (
                     <>
                       <button
                         type="button"
@@ -717,14 +903,16 @@ export default function SaleList({
                   </div>
                 </div>
                 <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleEditSale?.(sale)}
-                    className="text-sm text-green-700 hover:underline"
-                  >
-                    Edit
-                  </button>
-                  {currentUser.role === "owner" && (
+                  {canEditSales && (
+                    <button
+                      type="button"
+                      onClick={() => handleEditSale?.(sale)}
+                      className="text-sm text-green-700 hover:underline"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {canDeleteSales && (
                     <>
                       <button
                         type="button"

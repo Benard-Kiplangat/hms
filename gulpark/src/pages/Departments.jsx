@@ -1,22 +1,12 @@
 ﻿
 import React, { useEffect, useMemo, useState } from "react";
 import { db } from "../db";
+import { useAuth } from "../context/AuthContext";
+import { DEPARTMENT_KEYS, getDepartmentName } from "../utils/departments";
 
 // --------------------------------------------------
 // DATABASE
 // --------------------------------------------------
-
-const DEPARTMENTS = [
-  { key: "freezer", name: "Deep Freezer" },
-  { key: "butchery", name: "Butchery" },
-  { key: "kitchen", name: "Kitchen" },
-];
-
-const DEPARTMENT_KEYS = DEPARTMENTS.map((d) => d.key);
-
-const getDepartmentName = (key) => {
-  return DEPARTMENTS.find((d) => d.key === key)?.name || key;
-};
 
 const todayLocal = () => {
   const date = new Date();
@@ -29,6 +19,12 @@ const todayLocal = () => {
 
 const createId = (prefix) =>
   `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+const normalizeDepartment = (department) => {
+  const value = String(department || "").trim().toLowerCase();
+  if (value === "deep freezer") return "freezer";
+  return value;
+};
 
 const formatNumber = (value) =>
   Number(value || 0).toLocaleString("en-KE", {
@@ -46,6 +42,7 @@ const emptyStock = () => ({
 // --------------------------------------------------
 
 export default function FreezerStock() {
+  const { currentUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -72,7 +69,20 @@ export default function FreezerStock() {
     note: "",
   });
 
+  const [movementRequestForm, setMovementRequestForm] = useState({
+    itemId: "",
+    quantity: "",
+    from: "butchery",
+    to: "freezer",
+    date: todayLocal(),
+    note: "",
+  });
+
   const [loadedItems, setLoadedItems ] = useState([]);
+  const [movementRequests, setMovementRequests] = useState([]);
+  const [approvingRequestId, setApprovingRequestId] = useState("");
+  const [selectedMovementRequestIds, setSelectedMovementRequestIds] = useState([]);
+  const [bulkApproving, setBulkApproving] = useState(false);
 
   // History filters
   const [historyFilters, setHistoryFilters] = useState({
@@ -81,6 +91,10 @@ export default function FreezerStock() {
     action: "",
     fromDate: "",
     toDate: "",
+    status: "",
+    search: "",
+    minQuantity: "",
+    maxQuantity: "",
   });
 
   // --------------------------------------------------
@@ -144,8 +158,28 @@ export default function FreezerStock() {
     }
   };
 
+  const loadMovementRequests = async () => {
+    try {
+      const result = await db.allDocs({
+        include_docs: true,
+        startkey: "departmentMovement_",
+        endkey: "departmentMovement_\uffff",
+      });
+      setMovementRequests(
+        result.rows
+          .map((row) => row.doc)
+          .filter((doc) => doc?.type === "departmentMovementRequest")
+          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      );
+    } catch (error) {
+      console.error("Failed to load department movement requests:", error);
+      notify("Could not load department movement requests.", "error");
+    }
+  };
+
   useEffect(() => {
     loadItems();
+    loadMovementRequests();
 
     const changes =
       typeof db.changes === "function"
@@ -157,17 +191,22 @@ export default function FreezerStock() {
             })
             .on("change", () => {
               loadItems();
+              loadMovementRequests();
             })
             .on("error", (error) => {
               console.error("PouchDB changes error:", error);
             })
         : null;
 
-    window.addEventListener("bosco:db-changed", loadItems);
+    const reloadData = () => {
+      loadItems();
+      loadMovementRequests();
+    };
+    window.addEventListener("bosco:db-changed", reloadData);
 
     return () => {
       changes?.cancel?.();
-      window.removeEventListener("bosco:db-changed", loadItems);
+      window.removeEventListener("bosco:db-changed", reloadData);
     };
   }, []);
 
@@ -201,7 +240,7 @@ export default function FreezerStock() {
         _id: createId("product"),
         type: "product",
         name,
-        sources: DEPARTMENT_KEYS,
+        sources: [activeDepartment],
         stockBySource: emptyStock(),
         stock: 0,
         movements: [],
@@ -339,7 +378,6 @@ export default function FreezerStock() {
           stockBySource: stock,
           sources: [...new Set([
             ...(Array.isArray(item.sources) ? item.sources : []),
-            ...DEPARTMENT_KEYS,
             fromKey,
             toKey,
           ].map((source) => String(source || "").trim().toLowerCase()).filter(Boolean))],
@@ -371,6 +409,9 @@ export default function FreezerStock() {
     }
 
     await loadItems();
+    window.dispatchEvent(new CustomEvent("bosco:db-changed", {
+      detail: { types: ["product"] },
+    }));
   };
 
   // --------------------------------------------------
@@ -432,12 +473,212 @@ export default function FreezerStock() {
     setActiveTab("movement");
   };
 
+  const isMovementApprover = (request) => {
+    if (["owner", "generalManager"].includes(currentUser?.role)) return true;
+    const assignedDepartment = normalizeDepartment(
+      currentUser?.department || currentUser?.assignedDepartment || currentUser?.source
+    );
+    const roleDepartment = currentUser?.role === "kitchenSupervisor" ? "kitchen" : "";
+    return (assignedDepartment || roleDepartment) === normalizeDepartment(request.approvalDepartment || request.from);
+  };
+
+  const submitMovementRequest = async (event, kind) => {
+    event.preventDefault();
+    if (busy) return;
+    const quantity = Number(movementRequestForm.quantity);
+    const from = normalizeDepartment(kind === "issue" ? activeDepartment : movementRequestForm.from);
+    const to = normalizeDepartment(kind === "order" ? activeDepartment : movementRequestForm.to);
+    if (!movementRequestForm.itemId) {
+      notify("Select an item.", "error");
+      return;
+    }
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      notify("Enter a valid quantity greater than zero.", "error");
+      return;
+    }
+    if (!movementRequestForm.date) {
+      notify("Select a movement date.", "error");
+      return;
+    }
+    if (!from || !to || from === to) {
+      notify("Choose different source and destination departments.", "error");
+      return;
+    }
+    if (!sourceOptions.some((source) => source.value === from) ||
+        !sourceOptions.some((source) => source.value === to)) {
+      notify("Choose valid source and destination departments.", "error");
+      return;
+    }
+    const item = loadedItems.find((loadedItem) => loadedItem._id === movementRequestForm.itemId);
+    if (!item) {
+      notify("The selected item is no longer available.", "error");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const requestedBy = currentUser?.username || currentUser?.name || "Staff";
+      const request = {
+        _id: createId("departmentMovement"),
+        type: "departmentMovementRequest",
+        action: kind,
+        status: "pending",
+        itemId: item._id,
+        itemName: item.name,
+        quantity,
+        from,
+        to,
+        approvalDepartment: from,
+        date: movementRequestForm.date,
+        note: movementRequestForm.note.trim(),
+        requestedBy,
+        requestedById: currentUser?._id || null,
+        createdAt: new Date().toISOString(),
+      };
+      await db.put(request);
+      setMovementRequestForm((old) => ({
+        ...old,
+        itemId: "",
+        quantity: "",
+        date: todayLocal(),
+        note: "",
+      }));
+      await loadMovementRequests();
+      notify(`${kind === "order" ? "Order" : "Issue"} request sent for ${getDepartmentName(from)} approval.`);
+      window.dispatchEvent(new CustomEvent("bosco:db-changed", {
+        detail: { types: ["departmentMovementRequest"] },
+      }));
+    } catch (error) {
+      console.error("Could not submit department movement request:", error);
+      notify(error.message || "Could not submit the movement request.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decideMovementRequest = async (request, decision, { quiet = false } = {}) => {
+    if (approvingRequestId || request.status !== "pending") return false;
+    if (!isMovementApprover(request)) {
+      if (!quiet) {
+        notify(`Only staff assigned to ${getDepartmentName(request.approvalDepartment || request.from)} can approve this movement.`, "error");
+      }
+      return false;
+    }
+
+    setApprovingRequestId(request._id);
+    try {
+      const approver = currentUser?.username || currentUser?.name || "Staff";
+      if (decision === "approved") {
+        let applied = false;
+        let lastError = null;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          try {
+            const item = await db.get(request.itemId);
+            if (item.type !== "product") throw new Error("The requested item no longer exists.");
+            const movements = Array.isArray(item.movements) ? item.movements : [];
+            if (!movements.some((movement) => movement.requestId === request._id)) {
+              const from = normalizeDepartment(request.from);
+              const to = normalizeDepartment(request.to);
+              const rawStock = item.stockBySource ||
+                (item.stock && typeof item.stock === "object" ? item.stock : {});
+              const stock = {
+                ...emptyStock(),
+                ...Object.fromEntries(
+                  Object.entries(rawStock).map(([source, value]) => [
+                    normalizeDepartment(source),
+                    Number(value) || 0,
+                  ])
+                ),
+              };
+              if (!item.stockBySource && typeof item.stock === "number" && item.source) {
+                stock[normalizeDepartment(item.source)] = item.stock;
+              }
+              const available = Number(stock[from]) || 0;
+              if (available < Number(request.quantity)) {
+                throw new Error(`Not enough stock in ${getDepartmentName(from)}. Available: ${formatNumber(available)}.`);
+              }
+              stock[from] = available - Number(request.quantity);
+              stock[to] = (Number(stock[to]) || 0) + Number(request.quantity);
+              const now = new Date().toISOString();
+              const movement = {
+                id: createId("movement"),
+                requestId: request._id,
+                itemId: item._id,
+                itemName: item.name,
+                action: request.action,
+                quantity: Number(request.quantity),
+                from,
+                to,
+                date: request.date,
+                note: request.note || "",
+                status: "approved",
+                requestedBy: request.requestedBy,
+                approvedBy: approver,
+                approvedAt: now,
+                createdAt: now,
+              };
+              await db.put({
+                ...item,
+                stockBySource: stock,
+                sources: [...new Set([
+                  ...(Array.isArray(item.sources) ? item.sources : []),
+                  from,
+                  to,
+                ].map(normalizeDepartment).filter(Boolean))],
+                stock: Object.values(stock).reduce((sum, value) => sum + Number(value || 0), 0),
+                movements: [...movements, movement],
+                updatedAt: now,
+              });
+            }
+            applied = true;
+            break;
+          } catch (error) {
+            lastError = error;
+            if (error.status === 409 && attempt < 4) continue;
+            throw error;
+          }
+        }
+        if (!applied) throw lastError || new Error("Could not apply the approved movement.");
+      }
+
+      const currentRequest = await db.get(request._id);
+      if (currentRequest.status !== "pending" && currentRequest.status !== decision) {
+        throw new Error("This movement request has already been reviewed.");
+      }
+      if (currentRequest.status === "pending") {
+        await db.put({
+          ...currentRequest,
+          status: decision,
+          approvedBy: approver,
+          approvedById: currentUser?._id || null,
+          approvedAt: new Date().toISOString(),
+        });
+      }
+      await Promise.all([loadItems(), loadMovementRequests()]);
+      window.dispatchEvent(new CustomEvent("bosco:db-changed", {
+        detail: { types: ["product", "departmentMovementRequest"] },
+      }));
+      setSelectedMovementRequestIds((selected) => selected.filter((id) => id !== request._id));
+      if (!quiet) {
+        notify(decision === "approved" ? "Movement approved and stock updated." : "Movement request rejected.");
+      }
+      return true;
+    } catch (error) {
+      console.error("Department movement approval failed:", error);
+      if (!quiet) notify(error.message || "Could not review this movement request.", "error");
+      return false;
+    } finally {
+      setApprovingRequestId("");
+    }
+  };
+
   // --------------------------------------------------
   // MOVEMENT HISTORY
   // --------------------------------------------------
 
   const allMovements = useMemo(() => {
-    return loadedItems
+    const requestIds = new Set(movementRequests.map((request) => request._id));
+    const recordedMovements = loadedItems
       .flatMap((item) =>
         (item.movements || []).map((movement) => ({
           ...movement,
@@ -445,18 +686,19 @@ export default function FreezerStock() {
           itemId: item._id,
         }))
       )
-      .sort((a, b) => {
-        const dateA = new Date(
-          `${a.date || "2000-01-01"}T00:00:00`
-        ).getTime();
-
-        const dateB = new Date(
-          `${b.date || "2000-01-01"}T00:00:00`
-        ).getTime();
-
-        return dateB - dateA;
-      });
-  }, [loadedItems]);
+      .filter((movement) => !requestIds.has(movement.requestId));
+    const requests = movementRequests.map((request) => ({
+      ...request,
+      id: request._id,
+      status: request.status || "pending",
+      itemName: request.itemName || loadedItems.find((item) => item._id === request.itemId)?.name || "Unknown item",
+    }));
+    return [...recordedMovements, ...requests].sort((a, b) => {
+      const dateA = Date.parse(`${a.date || "2000-01-01"}T00:00:00`);
+      const dateB = Date.parse(`${b.date || "2000-01-01"}T00:00:00`);
+      return dateB - dateA;
+    });
+  }, [loadedItems, movementRequests]);
 
   const filteredMovements = useMemo(() => {
     return allMovements.filter((movement) => {
@@ -473,6 +715,19 @@ export default function FreezerStock() {
         return false;
       }
 
+      const status = movement.status || "recorded";
+      if (filters.status && status !== filters.status) return false;
+
+      const query = filters.search.trim().toLowerCase();
+      if (query && ![
+        movement.itemName,
+        movement.note,
+        movement.requestedBy,
+        movement.approvedBy,
+      ].some((value) => String(value || "").toLowerCase().includes(query))) {
+        return false;
+      }
+
       if (filters.fromDate && movement.date < filters.fromDate) {
         return false;
       }
@@ -483,11 +738,15 @@ export default function FreezerStock() {
 
       if (filters.department) {
         const matches =
-          movement.from === filters.department ||
-          movement.to === filters.department;
+          normalizeDepartment(movement.from) === filters.department ||
+          normalizeDepartment(movement.to) === filters.department;
 
         if (!matches) return false;
       }
+
+      const quantity = Number(movement.quantity) || 0;
+      if (filters.minQuantity && quantity < Number(filters.minQuantity)) return false;
+      if (filters.maxQuantity && quantity > Number(filters.maxQuantity)) return false;
 
       return true;
     });
@@ -500,7 +759,61 @@ export default function FreezerStock() {
       action: "",
       fromDate: "",
       toDate: "",
+      status: "",
+      search: "",
+      minQuantity: "",
+      maxQuantity: "",
     });
+  };
+
+  const exportMovementHistory = () => {
+    try {
+      const headers = [
+        "Date",
+        "Item",
+        "Movement",
+        "From department",
+        "To department",
+        "Quantity",
+        "Status",
+        "Requested by",
+        "Approved by",
+        "Note",
+      ];
+      const rows = filteredMovements.map((movement) => [
+        movement.date,
+        movement.itemName,
+        movement.action,
+        movement.from ? getDepartmentName(movement.from) : "External",
+        getDepartmentName(movement.to),
+        movement.quantity,
+        movement.status || "recorded",
+        movement.requestedBy || "",
+        movement.approvedBy || "",
+        movement.note || "",
+      ]);
+      const escapeCell = (value) => {
+        let text = String(value ?? "");
+        if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+        return `"${text.replace(/"/g, '""')}"`;
+      };
+      const csv = [headers, ...rows]
+        .map((row) => row.map(escapeCell).join(","))
+        .join("\r\n");
+      const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], {
+        type: "text/csv;charset=utf-8",
+      }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `department-movements-${historyFilters.fromDate || "all"}-to-${historyFilters.toDate || "all"}.csv`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      console.error("Could not export movement history:", error);
+      notify("Could not export movement history.", "error");
+    }
   };
 
   // --------------------------------------------------
@@ -528,10 +841,11 @@ export default function FreezerStock() {
       .map((p) => ({
         ...p,
         _sources: [...new Set([
-          ...DEPARTMENT_KEYS,
           ...(Array.isArray(p.sources) ? p.sources : []),
           p.source,
-          ...Object.keys(p.stockBySource || {}),
+          ...Object.entries(p._stockBySource || {})
+            .filter(([, quantity]) => Number(quantity) > 0)
+            .map(([source]) => source),
         ].map((source) => String(source || "").trim().toLowerCase()).filter(Boolean))],
       }))
   }, [loadedItems]);
@@ -546,15 +860,14 @@ export default function FreezerStock() {
 
     const visibleProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const sourceFilteredProducts = normalizedProducts.flatMap((product) => {
-       const sources = product._sources.filter((source) => source === sourceFilter);
-      return sources.map((source) => ({
+      const sourceFilteredProducts = normalizedProducts
+        .filter((product) => product._sources.includes(sourceFilter))
+        .map((product) => ({
         ...product,
-        _selectedSource: source,
-        _sourceStock: product._stockBySource[source] || 0,
+          _selectedSource: sourceFilter,
+          _sourceStock: product._stockBySource[sourceFilter] || 0,
         _stockBySource: product._stockBySource,
       }));
-    });
 
     if (!query) return sourceFilteredProducts;
 
@@ -564,6 +877,53 @@ export default function FreezerStock() {
       return name.includes(query) || code.includes(query);
     });
   }, [normalizedProducts, search, sourceFilter]);
+
+  const requestSource = activeTab === "order"
+    ? normalizeDepartment(movementRequestForm.from)
+    : activeDepartment;
+  const requestableItems = normalizedProducts.filter((product) =>
+    product._sources.includes(requestSource)
+  );
+  const pendingMovementRequests = movementRequests.filter(
+    (request) => (request.status || "pending") === "pending"
+  );
+  const approvableMovementRequests = pendingMovementRequests.filter(isMovementApprover);
+  const selectedApprovableRequests = approvableMovementRequests.filter((request) =>
+    selectedMovementRequestIds.includes(request._id)
+  );
+  const allApprovableRequestsSelected =
+    approvableMovementRequests.length > 0 &&
+    selectedApprovableRequests.length === approvableMovementRequests.length;
+  const handleBulkApprove = async () => {
+    if (bulkApproving || approvingRequestId || selectedApprovableRequests.length === 0) return;
+    setBulkApproving(true);
+    let approvedCount = 0;
+    for (const request of selectedApprovableRequests) {
+      if (await decideMovementRequest(request, "approved", { quiet: true })) {
+        approvedCount += 1;
+      }
+    }
+    setSelectedMovementRequestIds([]);
+    setBulkApproving(false);
+    const failedCount = selectedApprovableRequests.length - approvedCount;
+    notify(
+      failedCount
+        ? `Approved ${approvedCount}; ${failedCount} request(s) could not be approved.`
+        : `Approved ${approvedCount} movement request(s).`,
+      failedCount ? "error" : "success"
+    );
+  };
+  const selectDepartment = (department) => {
+    const otherDepartment = sourceOptions.find((source) => source.value !== department)?.value || "";
+    setActiveDepartment(department);
+    setSourceFilter(department);
+    setMovementRequestForm((old) => ({
+      ...old,
+      from: old.from === department ? otherDepartment : old.from,
+      to: old.to === department ? otherDepartment : old.to,
+      itemId: "",
+    }));
+  };
 
   // --------------------------------------------------
   // RENDER
@@ -612,7 +972,7 @@ export default function FreezerStock() {
           <div className="fs-panel-heading">
             <div>
               <h3>Add New Item</h3>
-              <p>Create an item shared across all departments.</p>
+              <p>Create an item for {getDepartmentName(activeDepartment)}.</p>
             </div>
 
             <button
@@ -655,10 +1015,7 @@ export default function FreezerStock() {
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => {
-                    setSourceFilter(opt.value);
-                    setActiveDepartment(opt.value);
-                  }}
+                  onClick={() => selectDepartment(opt.value)}
                   className={[
                     "shrink-0 min-h-4 rounded-lg border px-3 py-2 text-sm font-bold whitespace-nowrap",
                     "focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500",
@@ -667,7 +1024,7 @@ export default function FreezerStock() {
                       : "bg-white border-slate-200 text-slate-600 hover:border-rose-300 hover:text-rose-700",
                   ].join(" ")}
                 >
-                  <span className="capitalize">{opt.value || "Others"}</span>
+                  <span>{getDepartmentName(opt.value)}</span>
                 </button>
               );
             })}
@@ -677,10 +1034,97 @@ export default function FreezerStock() {
       <div className="fs-tabs mt-2" role="tablist" aria-label="Department stock sections">
         <button type="button" role="tab" aria-selected={activeTab === "inventory"} className={activeTab === "inventory" ? "active" : ""} onClick={() => setActiveTab("inventory")}>Inventory</button>
         <button type="button" role="tab" aria-selected={activeTab === "movement"} className={activeTab === "movement" ? "active" : ""} onClick={() => setActiveTab("movement")}>Record Movement</button>
+        <button type="button" role="tab" aria-selected={activeTab === "order"} className={activeTab === "order" ? "active" : ""} onClick={() => setActiveTab("order")}>Make Order</button>
+        <button type="button" role="tab" aria-selected={activeTab === "issue"} className={activeTab === "issue" ? "active" : ""} onClick={() => setActiveTab("issue")}>Record Issue</button>
         <button type="button" role="tab" aria-selected={activeTab === "history"} className={activeTab === "history" ? "active" : ""} onClick={() => setActiveTab("history")}>
           Movement History <span>({allMovements.length})</span>
         </button>
       </div>
+
+      {pendingMovementRequests.length > 0 && (
+        <section className="fs-panel">
+          <div className="fs-panel-heading">
+            <div>
+              <h3>Pending department approvals</h3>
+              <p>Stock changes only after the source department approves a request.</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              <span className="fs-history-count">{pendingMovementRequests.length}</span>
+              {approvableMovementRequests.length > 0 && (
+                <>
+                  <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={allApprovableRequestsSelected}
+                      disabled={bulkApproving}
+                      onChange={(event) => {
+                        const eligibleIds = approvableMovementRequests.map((request) => request._id);
+                        setSelectedMovementRequestIds((selected) => event.target.checked
+                          ? [...new Set([...selected, ...eligibleIds])]
+                          : selected.filter((id) => !eligibleIds.includes(id))
+                        );
+                      }}
+                    />
+                    Select all approvable
+                  </label>
+                  <button
+                    type="button"
+                    className="fs-primary-button"
+                    disabled={bulkApproving || !!approvingRequestId || selectedApprovableRequests.length === 0}
+                    onClick={handleBulkApprove}
+                  >
+                    {bulkApproving
+                      ? "Approving selected..."
+                      : `Approve selected (${selectedApprovableRequests.length})`}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="space-y-3">
+            {pendingMovementRequests.map((request) => (
+              <div key={request._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                {isMovementApprover(request) && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${request.action} request for ${request.itemName}`}
+                    checked={selectedMovementRequestIds.includes(request._id)}
+                    disabled={bulkApproving || approvingRequestId === request._id}
+                    onChange={(event) => setSelectedMovementRequestIds((selected) =>
+                      event.target.checked
+                        ? [...new Set([...selected, request._id])]
+                        : selected.filter((id) => id !== request._id)
+                    )}
+                  />
+                )}
+                <div className="min-w-[220px] flex-1">
+                  <strong className="text-slate-800">{request.itemName}</strong>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {request.action === "order" ? "Order" : "Issue"} · {formatNumber(request.quantity)} · {getDepartmentName(request.from)} to {getDepartmentName(request.to)}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Requested by {request.requestedBy || "Staff"} on {request.date}{request.note ? ` · ${request.note}` : ""}
+                  </p>
+                </div>
+                {isMovementApprover(request) ? (
+                  <button
+                    type="button"
+                    className="fs-primary-button"
+                    disabled={bulkApproving || approvingRequestId === request._id}
+                    onClick={() => decideMovementRequest(request, "approved")}
+                  >
+                    {approvingRequestId === request._id ? "Approving..." : "Approve & update stock"}
+                  </button>
+                ) : (
+                  <span className="text-xs font-semibold text-amber-800">
+                    Awaiting {getDepartmentName(request.approvalDepartment || request.from)} approval
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* INVENTORY PANEL */}
       {activeTab === "inventory" && <section className="fs-panel">
@@ -724,7 +1168,7 @@ export default function FreezerStock() {
           </div>
         ) : visibleProducts.length === 0 ? (
           <div className="fs-empty">
-            No items match your search.
+            No items assigned to this department match your search.
           </div>
         ) : (
           <div className="fs-table-wrap">
@@ -799,6 +1243,123 @@ export default function FreezerStock() {
           </span>
           <strong>{formatNumber(totalStock)}</strong>
         </div>
+      </section>}
+
+      {(activeTab === "order" || activeTab === "issue") && <section className="fs-panel">
+        <div className="fs-panel-heading">
+          <div>
+            <h3>{activeTab === "order" ? "Make Department Order" : "Record Department Issue"}</h3>
+            <p>Submit a request for approval. Inventory balances remain unchanged until approved by the source department.</p>
+          </div>
+        </div>
+        <form onSubmit={(event) => submitMovementRequest(event, activeTab)} className="fs-movement-form">
+          <div className="fs-form-grid">
+            {activeTab === "order" ? (
+              <>
+                <div className="fs-field">
+                  <label>Order from department</label>
+                  <select
+                    value={movementRequestForm.from}
+                    onChange={(event) => setMovementRequestForm((old) => ({
+                      ...old,
+                      from: normalizeDepartment(event.target.value),
+                      itemId: "",
+                    }))}
+                  >
+                    {sourceOptions.map((source) => (
+                      <option key={source.value} value={source.value}>{getDepartmentName(source.value)}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="fs-field">
+                  <label>Receiving department</label>
+                  <input value={getDepartmentName(activeDepartment)} readOnly />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="fs-field">
+                  <label>Issuing department</label>
+                  <input value={getDepartmentName(activeDepartment)} readOnly />
+                </div>
+                <div className="fs-field">
+                  <label>Issue to department</label>
+                  <select
+                    value={movementRequestForm.to}
+                    onChange={(event) => setMovementRequestForm((old) => ({
+                      ...old,
+                      to: normalizeDepartment(event.target.value),
+                    }))}
+                  >
+                    {sourceOptions.map((source) => (
+                      <option key={source.value} value={source.value}>{getDepartmentName(source.value)}</option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
+            <div className="fs-field">
+              <label>Item</label>
+              <select
+                value={movementRequestForm.itemId}
+                onChange={(event) => setMovementRequestForm((old) => ({ ...old, itemId: event.target.value }))}
+                required
+              >
+                <option value="">Select item</option>
+                {requestableItems.map((item) => (
+                  <option key={item._id} value={item._id}>{item.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="fs-field">
+              <label>Quantity</label>
+              <input
+                type="number"
+                min="0.001"
+                step="any"
+                value={movementRequestForm.quantity}
+                onChange={(event) => setMovementRequestForm((old) => ({ ...old, quantity: event.target.value }))}
+                required
+              />
+            </div>
+            <div className="fs-field">
+              <label>Request date</label>
+              <input
+                type="date"
+                value={movementRequestForm.date}
+                onChange={(event) => setMovementRequestForm((old) => ({ ...old, date: event.target.value }))}
+                required
+              />
+            </div>
+            <div className="fs-field">
+              <label>Note (optional)</label>
+              <input
+                type="text"
+                value={movementRequestForm.note}
+                onChange={(event) => setMovementRequestForm((old) => ({ ...old, note: event.target.value }))}
+                placeholder="Reason or delivery details"
+              />
+            </div>
+          </div>
+          <div className="fs-info">
+            Approval is required from <strong>{getDepartmentName(activeTab === "order" ? movementRequestForm.from : activeDepartment)}</strong>.
+          </div>
+          <div className="fs-form-actions">
+            <button type="button" className="fs-secondary-button" onClick={() => setActiveTab("inventory")}>Cancel</button>
+            <button
+              type="submit"
+              className="fs-primary-button"
+              disabled={
+                busy ||
+                requestableItems.length === 0 ||
+                (activeTab === "order" && movementRequestForm.from === activeDepartment) ||
+                (activeTab === "issue" && movementRequestForm.to === activeDepartment)
+              }
+            >
+              {busy ? "Submitting..." : activeTab === "order" ? "Submit Order Request" : "Submit Issue Request"}
+            </button>
+          </div>
+        </form>
       </section>}
 
       {activeTab === "movement" && <section className="fs-panel">
@@ -1046,8 +1607,33 @@ export default function FreezerStock() {
                 >
                   <option value="">All actions</option>
                   <option value="add">Stock Added</option>
-                  <option value="issue">Transfer</option>
+                  <option value="issue">Transfer / Issue</option>
+                  <option value="order">Department Order</option>
                 </select>
+              </div>
+
+              <div className="fs-field">
+                <label>Status</label>
+                <select
+                  value={historyFilters.status}
+                  onChange={(e) => setHistoryFilters((old) => ({ ...old, status: e.target.value }))}
+                >
+                  <option value="">All statuses</option>
+                  <option value="pending">Pending approval</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="recorded">Recorded</option>
+                </select>
+              </div>
+
+              <div className="fs-field">
+                <label>Search item / note / staff</label>
+                <input
+                  type="search"
+                  value={historyFilters.search}
+                  onChange={(e) => setHistoryFilters((old) => ({ ...old, search: e.target.value }))}
+                  placeholder="Search history..."
+                />
               </div>
 
               <div className="fs-field">
@@ -1078,6 +1664,36 @@ export default function FreezerStock() {
                 />
               </div>
 
+              <div className="fs-field">
+                <label>Minimum quantity</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={historyFilters.minQuantity}
+                  onChange={(e) => setHistoryFilters((old) => ({ ...old, minQuantity: e.target.value }))}
+                />
+              </div>
+
+              <div className="fs-field">
+                <label>Maximum quantity</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={historyFilters.maxQuantity}
+                  onChange={(e) => setHistoryFilters((old) => ({ ...old, maxQuantity: e.target.value }))}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="fs-primary-button"
+                onClick={exportMovementHistory}
+              >
+                Export CSV
+              </button>
+
               <button
                 type="button"
                 className="fs-clear-button"
@@ -1107,6 +1723,8 @@ export default function FreezerStock() {
                       <th>From</th>
                       <th>To</th>
                       <th>Quantity</th>
+                      <th>Status</th>
+                      <th>Approved by</th>
                       <th>Note</th>
                     </tr>
                   </thead>
@@ -1127,7 +1745,9 @@ export default function FreezerStock() {
                             {movement.action === "add"
                               ? "Stock Added"
                               : movement.action === "issue"
-                              ? "Transfer"
+                              ? movement.status ? "Department Issue" : "Transfer"
+                              : movement.action === "order"
+                              ? "Department Order"
                               : "Sale"}
                           </span>
                         </td>
@@ -1146,6 +1766,14 @@ export default function FreezerStock() {
                           </strong>
                         </td>
 
+                        <td>
+                          <span className={`fs-action-badge ${movement.status || "recorded"}`}>
+                            {movement.status || "Recorded"}
+                          </span>
+                        </td>
+
+                        <td>{movement.approvedBy || "—"}</td>
+
                         <td>{movement.note || "—"}</td>
                       </tr>
                     ))}
@@ -1157,8 +1785,7 @@ export default function FreezerStock() {
       </section>}
 
       <div className="fs-bottom-note">
-        <span>●</span> Stock balances update immediately after each
-        successful movement.
+        <span>●</span> Stock balances update after a movement is recorded or an authorized request is approved.
       </div>
     </div>
   );

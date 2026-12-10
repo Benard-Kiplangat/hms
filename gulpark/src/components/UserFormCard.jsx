@@ -1,5 +1,6 @@
 import React from "react";
 import { ROLE_DEFINITIONS } from "../auth/roles";
+import { DEPARTMENTS } from "../utils/departments";
 
 export default function UserFormCard({
   form,
@@ -88,6 +89,23 @@ export default function UserFormCard({
                 <option key={id} value={id}>{label}</option>
               ))}
           </select>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-slate-700 mb-1">Assigned stock department</label>
+          <select
+            className="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+            value={form.department}
+            onChange={(e) => onChange("department", e.target.value)}
+          >
+            <option value="">Not assigned</option>
+            {DEPARTMENTS.map(({ key, name }) => (
+              <option key={key} value={key}>{name}</option>
+            ))}
+          </select>
+          <p className="mt-1 text-[11px] text-slate-500">
+            This department can approve stock requests that draw from its inventory.
+          </p>
         </div>
 
         <div className="flex items-center gap-2 pt-2">

@@ -291,6 +291,7 @@ export async function addSupplier(supplierData) {
     digitaxSupplierId: supplierData.digitaxSupplierId?.trim() || "",
     krapin: supplierData.krapin?.trim() || "",
     address: supplierData.address?.trim() || "",
+    idNumber: supplierData.idNumber?.trim() || "",
     createdAt: now,
     updatedAt: now,
   };

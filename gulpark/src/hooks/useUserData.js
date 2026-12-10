@@ -9,6 +9,7 @@ const initialForm = {
   password: "",
   pin: "",
   role: "posCashier",
+  department: "",
   canViewProfit: false,
   canViewStock: false,
 };
@@ -52,6 +53,7 @@ export function useUserData() {
       password: "",
       pin: "",
       role: getRoleId(user.role),
+      department: user.department || "",
       canViewProfit: !!user.canViewProfit,
       canViewStock: !!user.canViewStock,
     });
@@ -100,6 +102,7 @@ export function useUserData() {
           username: form.username.trim(),
           updatedAt: now,
           role: form.role,
+          department: form.department || "",
           ...(pin ? { pin } : {}),
           canViewProfit: form.canViewProfit,
           canViewStock: form.canViewStock,
@@ -112,6 +115,7 @@ export function useUserData() {
           password: form.password,
           ...(pin ? { pin } : {}),
           role: form.role,
+          department: form.department || "",
           canViewProfit: form.canViewProfit,
           canViewStock: form.canViewStock,
           createdAt: now,

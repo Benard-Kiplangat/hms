@@ -21,6 +21,7 @@ import {
   getTicketReportingTimestamp,
 } from "../utils/kenyaTime";
 import { Capacitor } from "@capacitor/core";
+import { jsPDF } from "jspdf";
 import { generateReceipt } from "../utils/generateReceipt";
 import { printBase64Pdf } from "../utils/printPdf";
 import { showToast } from "../utils/toast";
@@ -105,6 +106,113 @@ async function findVoidedSales(selector = {}) {
     .sort((a, b) => Date.parse(b.voidedAt || b.timestamp) - Date.parse(a.voidedAt || a.timestamp));
 }
 
+function buildDailySalesReport(salesList) {
+  const normalSales = [];
+  const bulkGroups = new Map();
+  for (const sale of salesList) {
+    if (sale.isBulkSale && sale.bulkSaleId) {
+      if (!bulkGroups.has(sale.bulkSaleId)) bulkGroups.set(sale.bulkSaleId, []);
+      bulkGroups.get(sale.bulkSaleId).push(sale);
+    } else {
+      normalSales.push(sale);
+    }
+  }
+
+  const entries = normalSales.map((sale) => {
+    const total = Math.max(0, Number(sale.total) || 0);
+    const historyTotal = getPaymentHistoryTotal(
+      Array.isArray(sale.paymentHistory) ? sale.paymentHistory : []
+    );
+    const paid = sale.isCreditSale
+      ? Math.min(total, Math.max(0, historyTotal))
+      : total;
+    return { sale, total, paid, unpaid: Math.max(0, total - paid) };
+  });
+
+  for (const items of bulkGroups.values()) {
+    const total = items.reduce((sum, item) => sum + Math.max(0, Number(item.total) || 0), 0);
+    const paid = items[0]?.isCreditSale
+      ? Math.min(total, Math.max(0, getBulkSalePaid(items)))
+      : total;
+    let allocatedPaid = 0;
+    items.forEach((sale, index) => {
+      const itemTotal = Math.max(0, Number(sale.total) || 0);
+      const itemPaid = index === items.length - 1
+        ? Math.min(itemTotal, Math.max(0, paid - allocatedPaid))
+        : Math.min(
+          itemTotal,
+          Math.max(0, paid - allocatedPaid),
+          total > 0 ? Math.round((paid * itemTotal / total) * 100) / 100 : 0
+        );
+      allocatedPaid += itemPaid;
+      entries.push({
+        sale,
+        total: itemTotal,
+        paid: itemPaid,
+        unpaid: Math.max(0, itemTotal - itemPaid),
+      });
+    });
+  }
+
+  const products = new Map();
+  const users = new Map();
+  const transactions = new Set();
+  const report = { quantity: 0, total: 0, paid: 0, unpaid: 0 };
+
+  for (const entry of entries) {
+    const { sale, total, paid, unpaid } = entry;
+    const quantity = Number(sale.quantity) || 0;
+    const sellingPrice = sale.sellingPrice == null || sale.sellingPrice === ""
+      ? NaN
+      : Number(sale.sellingPrice);
+    const unitPrice = Number.isFinite(sellingPrice)
+      ? sellingPrice
+      : quantity ? total / quantity : 0;
+    const productName = String(sale.name || "Unknown product");
+    const product = products.get(productName) || {
+      quantity: 0, unitPriceTotal: 0, total: 0, paid: 0, unpaid: 0,
+    };
+    product.quantity += quantity;
+    product.unitPriceTotal += unitPrice * quantity;
+    product.total += total;
+    product.paid += paid;
+    product.unpaid += unpaid;
+    products.set(productName, product);
+
+    const username = String(sale.username || "Unknown user");
+    const user = users.get(username) || { quantity: 0, total: 0, paid: 0, unpaid: 0 };
+    user.quantity += quantity;
+    user.total += total;
+    user.paid += paid;
+    user.unpaid += unpaid;
+    users.set(username, user);
+
+    const transactionId = sale.isBulkSale && sale.bulkSaleId
+      ? `bulk:${sale.bulkSaleId}`
+      : sale.saleBatchId || sale._id;
+    if (transactionId) transactions.add(transactionId);
+    report.quantity += quantity;
+    report.total += total;
+    report.paid += paid;
+    report.unpaid += unpaid;
+  }
+
+  return {
+    ...report,
+    transactions,
+    productRows: [...products.entries()]
+      .map(([name, values]) => ({
+        name,
+        ...values,
+        unitPrice: values.quantity ? values.unitPriceTotal / values.quantity : 0,
+      }))
+      .sort((a, b) => b.total - a.total),
+    userRows: [...users.entries()]
+      .map(([name, values]) => ({ name, ...values }))
+      .sort((a, b) => b.total - a.total),
+  };
+}
+
 function getBulkSalePaid(items) {
   return getPaymentHistoryTotal(getBulkPaymentHistory(items));
 }
@@ -146,6 +254,7 @@ export default function Sales() {
   const [voidedSales, setVoidedSales] = useState([]);
   const [startDate, setStartDate] = useState(() => getKenyanDateKey());
   const [endDate, setEndDate] = useState(() => getKenyanDateKey());
+  const [isExportingSalesPdf, setIsExportingSalesPdf] = useState(false);
   const rangeRequestId = useRef(0);
   const [editingSale, setEditingSale] = useState(null);
   const [summary, setSummary] = useState({
@@ -385,6 +494,172 @@ export default function Sales() {
       document.removeEventListener("visibilitychange", refreshDailySales);
     };
   }, [startDate, endDate, loadSelectedRangeSales]);
+
+  const handleDownloadDailySalesPdf = async () => {
+    if (!rangeIsValid || !endDate) {
+      showToast("Select a valid end date before downloading the report.");
+      return;
+    }
+
+    setIsExportingSalesPdf(true);
+    try {
+      const { start, end } = getKenyanDayRange(endDate);
+      const daySales = await findSales({ timestamp: { $gte: start, $lt: end } });
+      const report = buildDailySalesReport(daySales);
+      const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+      const left = 10;
+      const pageBottom = 197;
+      let y = 15;
+      const cleanText = (value) => String(value ?? "").replace(/[^\x20-\x7E]/g, "?");
+      const drawTableHeader = (headers, widths) => {
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(8);
+        let x = left;
+        headers.forEach((header, index) => {
+          pdf.text(cleanText(header), x, y);
+          x += widths[index];
+        });
+        y += 3;
+        pdf.line(left, y, left + widths.reduce((sum, width) => sum + width, 0), y);
+        y += 4;
+      };
+      const drawTableRows = (rows, widths, headers) => {
+        for (const row of rows) {
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(8);
+          const cells = row.map((value, index) =>
+            pdf.splitTextToSize(cleanText(value), widths[index] - 3)
+          );
+          const lineCount = Math.max(1, ...cells.map((lines) => lines.length));
+          const rowHeight = lineCount * 3.6 + 2;
+          if (y + rowHeight > pageBottom) {
+            pdf.addPage();
+            y = 15;
+            drawTableHeader(headers, widths);
+          }
+          let x = left;
+          cells.forEach((lines, index) => {
+            pdf.text(lines, x, y);
+            x += widths[index];
+          });
+          y += rowHeight;
+        }
+      };
+
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(15);
+      pdf.text(cleanText(config.businessName || "Sales"), left, y);
+      y += 7;
+      pdf.setFontSize(11);
+      pdf.text("Daily sales report", left, y);
+      y += 6;
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      pdf.text(`Date: ${endDate}  |  Transactions: ${report.transactions.size}`, left, y);
+      y += 6;
+      pdf.text(
+        `Units sold: ${report.quantity}  |  Total sales: KES ${formatWhole(report.total)}  |  Paid: KES ${formatWhole(report.paid)}  |  Unpaid: KES ${formatWhole(report.unpaid)}`,
+        left,
+        y
+      );
+      y += 10;
+
+      const userHeaders = ["User", "Units", "Total (KES)", "Paid (KES)", "Unpaid (KES)"];
+      const userWidths = [100, 30, 50, 48, 49];
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.text("Sales by user", left, y);
+      y += 5;
+      drawTableHeader(userHeaders, userWidths);
+      drawTableRows(
+        report.userRows.map((user) => [
+          user.name,
+          user.quantity,
+          formatWhole(user.total),
+          formatWhole(user.paid),
+          formatWhole(user.unpaid),
+        ]),
+        userWidths,
+        userHeaders
+      );
+      y += 6;
+
+      const productHeaders = [
+        "Product", "Quantity", "Unit price (KES)", "Total (KES)", "Paid (KES)", "Unpaid (KES)",
+      ];
+      const productWidths = [95, 25, 38, 40, 40, 39];
+      if (y + 10 > pageBottom) {
+        pdf.addPage();
+        y = 15;
+      }
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.text("Products sold", left, y);
+      y += 5;
+      drawTableHeader(productHeaders, productWidths);
+      if (report.productRows.length) {
+        drawTableRows(
+          report.productRows.map((product) => [
+            product.name,
+            product.quantity,
+            formatWhole(product.unitPrice),
+            formatWhole(product.total),
+            formatWhole(product.paid),
+            formatWhole(product.unpaid),
+          ]),
+          productWidths,
+          productHeaders
+        );
+        if (y + 6 > pageBottom) {
+          pdf.addPage();
+          y = 15;
+          drawTableHeader(productHeaders, productWidths);
+        }
+        y += 1;
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(8);
+        pdf.text("TOTAL", left, y);
+        pdf.text(String(report.quantity), left + productWidths[0], y);
+        pdf.text(`KES ${formatWhole(report.total)}`, left + productWidths[0] + productWidths[1] + productWidths[2], y);
+        pdf.text(`KES ${formatWhole(report.paid)}`, left + productWidths[0] + productWidths[1] + productWidths[2] + productWidths[3], y);
+        pdf.text(`KES ${formatWhole(report.unpaid)}`, left + productWidths[0] + productWidths[1] + productWidths[2] + productWidths[3] + productWidths[4], y);
+      } else {
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(9);
+        pdf.text("No sales recorded for this date.", left, y);
+      }
+
+      if (daySales.some((sale) => sale.isBulkSale && sale.isCreditSale)) {
+        if (y + 10 > pageBottom) {
+          pdf.addPage();
+          y = 15;
+        } else {
+          y += 7;
+        }
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8);
+        pdf.text(
+          "Note: Payments for bulk credit tickets are allocated proportionally by item value for product-level paid/unpaid totals.",
+          left,
+          y
+        );
+      }
+
+      const pageCount = pdf.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page += 1) {
+        pdf.setPage(page);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(7);
+        pdf.text(`Page ${page} of ${pageCount}`, 287, 204, { align: "right" });
+      }
+      pdf.save(`sales-${endDate}.pdf`);
+    } catch (error) {
+      console.error("Failed to export daily sales PDF:", error);
+      showToast(error instanceof Error ? error.message : "Could not export daily sales PDF.");
+    } finally {
+      setIsExportingSalesPdf(false);
+    }
+  };
 
 
   const handleDeleteSale = async (sale) => {
@@ -1045,6 +1320,15 @@ export default function Sales() {
               /><label className="text-xs font-medium text-slate-600">
                 End date
               </label>
+              <button
+                type="button"
+                onClick={handleDownloadDailySalesPdf}
+                disabled={!rangeIsValid || isExportingSalesPdf}
+                className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isExportingSalesPdf ? "Preparing PDF..." : "Download daily PDF"}
+              </button>
+              <span className="text-xs text-slate-500">For {endDate || "selected end date"}</span>
               {!rangeIsValid && (
                 <p className="mt-2 text-sm text-rose-700" role="alert">
                   Start date must be on or before end date.
@@ -1194,7 +1478,7 @@ export default function Sales() {
                           value={salesSearch}
                           onChange={e => setSalesSearch(e.target.value)}
                         />
-                        {!isCashier && config.businessName.includes('Gulpark') && (
+                        {!isCashier && (
                           <>
                           <label className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-sm font-medium text-slate-700">
                           <input
@@ -1288,7 +1572,7 @@ export default function Sales() {
                 </div>
               )}
             </div>
-            {analyticsSidebar}
+            {!isCashier && analyticsSidebar}
           </div>
         </div>
       </div>

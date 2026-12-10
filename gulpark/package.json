@@ -1,6 +1,6 @@
 {
   "name": "PalmOfJoy-HMS",
-  "version": "0.3.4",
+  "version": "0.3.9",
   "author": "Benard Kiplangat",
   "description": "HMS application for an hotel enterprise",
   "main": "electron/main.js",
