@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Owner admin · Gulpark Annex Rentals</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f4ee;color:#30211f;font:15px system-ui}
+header{background:#662c32;color:#fff4e8;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+main{max-width:1000px;margin:auto;padding:14px}.panel{background:#fffdfa;border:1px solid #e7dfd4;border-radius:12px;padding:14px;margin:0 0 12px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px;border-bottom:1px solid #e7dfd4;vertical-align:top}tr.row{cursor:pointer}tr.row:hover{background:#f3ece2}
+input,select,button{font:inherit;padding:8px;border:1px solid #cabfb5;border-radius:8px;background:#fff}
+button{background:#782f36;color:#fff;border:0;cursor:pointer;margin:2px}button.alt{background:#6b5b55}button.bad{background:#923239}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.tag{display:inline-block;padding:2px 8px;border-radius:99px;background:#eadfd2;font-size:12px}
+.sub{color:#624b43}.err{color:#923239}@media(max-width:640px){.grid{grid-template-columns:1fr}.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<header><strong>Gulpark Annex Rentals · Owner</strong><span><button class="alt" id="rooms">Rooms</button> <button class="alt" id="out">Sign out</button></span></header>
+<main>
+  <div class="panel" id="login"><p>Enter the admin token from <code>src/config.php</code>.</p><input id="tok" type="password" placeholder="Admin token"> <button id="signin">Sign in</button><p class="err" id="lerr"></p></div>
+  <div id="app" hidden>
+    <div class="panel">
+      <input id="q" placeholder="Search name, phone, ID, reference, room">
+      <select id="st"><option value="">All statuses</option><option>pending</option><option>approved</option><option>rejected</option><option>cancelled</option><option>moved_in</option></select>
+      <select id="ps"><option value="">Any payment</option><option>unpaid</option><option>partial</option><option>paid</option></select>
+      <button id="reload">Refresh</button>
+    </div>
+    <div class="panel"><table id="list"></table></div>
+    <div class="panel" id="detail" hidden></div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const el = (t, text, cls) => { const e = document.createElement(t); if (text !== undefined && text !== null) e.textContent = text; if (cls) e.className = cls; return e; };
+const ksh = n => 'KSh ' + Number(n || 0).toLocaleString('en-KE');
+let token = sessionStorage.getItem('gp_admin') || '';
+
+async function api(path, opts = {}) {
+  const r = await fetch('/admin/api' + path, {...opts, headers: {'X-Admin-Token': token, 'Content-Type': 'application/json'}});
+  if (r.status === 401) { signout(); throw Error('Unauthorized'); }
+  const ct = r.headers.get('content-type') || '';
+  const body = ct.includes('json') ? await r.json() : await r.blob();
+  if (!r.ok) throw Error(body.error || 'Request failed');
+  return body;
+}
+const post = (path, data = {}) => api(path, {method: 'POST', body: JSON.stringify(data)});
+
+function signout() { sessionStorage.removeItem('gp_admin'); token = ''; $('#app').hidden = true; $('#login').hidden = false; }
+$('#out').onclick = signout;
+$('#signin').onclick = async () => {
+  token = $('#tok').value.trim();
+  try { await api('/rooms'); sessionStorage.setItem('gp_admin', token); start(); } catch (e) { $('#lerr').textContent = e.message; }
+};
+
+function start() { $('#login').hidden = true; $('#app').hidden = false; loadList(); }
+
+async function loadList() {
+  const p = new URLSearchParams({q: $('#q').value, status: $('#st').value, payment: $('#ps').value});
+  const {applications} = await api('/applications?' + p);
+  const t = $('#list'); t.replaceChildren();
+  const h = el('tr'); ['Ref', 'Name', 'Room', 'Status', 'Paid', 'Applied'].forEach(x => h.append(el('th', x))); t.append(h);
+  for (const a of applications) {
+    const tr = el('tr', '', 'row');
+    [a.reference, a.name + ' · ' + a.phone, a.room, a.status + ' / ' + a.payment_status, ksh(a.paid) + ' of ' + ksh(a.total_amount), new Date(a.created_at * 1000).toLocaleDateString('en-KE')]
+      .forEach(x => tr.append(el('td', x)));
+    tr.onclick = () => openApp(a.id);
+    t.append(tr);
+  }
+  if (!applications.length) { const tr = el('tr'); tr.append(el('td', 'No applications match.', 'sub')); t.append(tr); }
+}
+$('#reload').onclick = loadList;
+$('#q').onkeydown = e => { if (e.key === 'Enter') loadList(); };
+
+async function openApp(id) {
+  const d = await api('/applications/' + id);
+  const a = d.application, box = $('#detail'); box.replaceChildren(); box.hidden = false;
+  box.append(el('h3', a.reference + ' · ' + a.name), el('p', a.room + ' · ' + a.occupants + ' occupant(s) · ' + a.applicant_type + ' · start ' + a.start_month, 'sub'));
+  const g = el('div', '', 'grid');
+  const add = (k, v) => g.append(el('div', k + ': ' + (v ?? '')));
+  add('Phone', a.phone); add('Email', a.email); add('ID number', a.id_number); add('Status', a.status + ' / ' + a.payment_status);
+  add('Rent', ksh(a.total_amount)); add('Verified paid', ksh(d.paid));
+  for (const [k, v] of Object.entries(a.data)) add(k, typeof v === 'object' ? Object.values(v).join(', ') : v);
+  if (a.notes) add('Notes', a.notes);
+  box.append(g);
+
+  box.append(el('h4', 'Payments'));
+  const pt = el('table');
+  for (const p of d.payments) {
+    const tr = el('tr');
+    [p.mpesa_code, p.kind, 'expected ' + ksh(p.amount_expected), p.status + (p.amount_received ? ' · ' + ksh(p.amount_received) : '')].forEach(x => tr.append(el('td', x)));
+    const td = el('td');
+    if (p.status === 'submitted') {
+      const v = el('button', 'Verify'); v.onclick = async () => { const amt = prompt('Amount actually received (KSh)', p.amount_expected); if (amt) { try { await post('/payments/' + p.id + '/verify', {amount: Number(amt)}); openApp(id); loadList(); } catch (e) { alert(e.message); } } };
+      const r = el('button', 'Reject', 'bad'); r.onclick = async () => { const why = prompt('Reason (shown to the applicant)', 'Code not found in M-Pesa statement'); if (why !== null) { await post('/payments/' + p.id + '/reject', {reason: why}); openApp(id); loadList(); } };
+      td.append(v, r);
+    }
+    tr.append(td); pt.append(tr);
+  }
+  box.append(pt);
+
+  box.append(el('h4', 'Documents'));
+  for (const doc of d.documents) {
+    const b = el('button', doc.kind + ' (' + Math.round(doc.size / 1024) + ' KB)', 'alt');
+    b.onclick = async () => { const blob = await api('/documents/' + doc.id); window.open(URL.createObjectURL(blob), '_blank'); };
+    box.append(b);
+  }
+  if (!d.documents.length) box.append(el('span', 'None uploaded', 'sub'));
+
+  box.append(el('h4', 'Actions'));
+  const act = (label, path, cls, confirmText) => {
+    const b = el('button', label, cls);
+    b.onclick = async () => { if (confirmText && !confirm(confirmText)) return; try { await post('/applications/' + id + '/' + path); openApp(id); loadList(); } catch (e) { alert(e.message); } };
+    box.append(b);
+  };
+  act('Approve', 'approve');
+  act('Issue final receipt', 'final-receipt');
+  act('Mark moved in', 'move-in', '', 'Release the key and mark this tenant as moved in?');
+  act('Reject', 'reject', 'bad', 'Reject this application and free the room?');
+  act('Cancel booking', 'cancel', 'bad', 'Cancel this booking and free the room?');
+  box.scrollIntoView({behavior: 'smooth'});
+}
+
+$('#rooms').onclick = async () => {
+  const {rooms} = await api('/rooms'), box = $('#detail'); box.replaceChildren(); box.hidden = false;
+  box.append(el('h3', 'Rooms'));
+  const t = el('table');
+  for (const r of rooms) {
+    const tr = el('tr'); tr.append(el('td', r.name), el('td', ksh(r.rent_single)), el('td', r.status));
+    const td = el('td'); const b = el('button', r.offered_online ? 'Online: ON' : 'Online: OFF', 'alt');
+    b.onclick = async () => { await post('/rooms/' + r.id, {offered_online: r.offered_online ? 0 : 1}); $('#rooms').click(); };
+    const e = el('button', 'Edit', 'alt');
+    e.onclick = async () => { const name = prompt('Room name', r.name); if (name === null) return; const rent = prompt('Rent per semester, one occupant (KSh)', r.rent_single); if (rent === null) return; try { await post('/rooms/' + r.id, {name, rent_single: Number(rent)}); $('#rooms').click(); } catch (x) { alert(x.message); } };
+    td.append(b, e); tr.append(td); t.append(tr);
+  }
+  box.append(t);
+};
+
+if (token) api('/rooms').then(start).catch(() => {});
+</script>
+</body>
+</html>

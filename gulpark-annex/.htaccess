@@ -1,0 +1,14 @@
+Options -Indexes
+RewriteEngine On
+
+# Pass the Authorization header through to PHP on hosts that strip it
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Never serve internals directly
+RewriteRule ^(src|storage)(/|$) - [F,L]
+RewriteRule ^(cron\.php|README\.md)$ - [F,L]
+
+# Real files (e.g. admin.html, icons) are served as-is; everything else goes to the router
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^ - [L]
+RewriteRule ^ index.php [L]

@@ -82,7 +82,7 @@ export default function SaleList({
 
   const { currentUser } = useAuth();
   const isOwner = currentUser?.role === "owner";
-  const isCashier = currentUser?.role === "cashier";
+  const isCashier = currentUser?.role === "posCashier";
   const canManagePayments = isCashier || isOwner;
   const canEditSales = isCashier || isOwner;
   const canDeleteSales = isOwner;
@@ -711,7 +711,7 @@ export default function SaleList({
                           className="text-xs flex items-center justify-between gap-2"
                         >
                           <span>
-                      {hEntry.note || "Additional Payment"} on {new Date(hEntry.date).toLocaleDateTimeString()}{" "}:
+                            {hEntry.note || "Additional Payment"} on {new Date(hEntry.date).toLocaleDateTimeString()}{" "}:
                             {hEntry.method ? `(${hEntry.method})` : ""}
                           </span>
                           <span className="flex items-center gap-2">
