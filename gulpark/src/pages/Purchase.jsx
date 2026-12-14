@@ -244,8 +244,13 @@ export default function Purchase() {
   // Core state
   const [form, setForm] = useState(emptyForm);
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
-  const [activePurchaseTab, setActivePurchaseTab] = useState("history");
+  const [activePurchaseTab, setActivePurchaseTab] = useState("expenses");
   const [purchaseHistory, setPurchaseHistory] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const [editingExpense, setEditingExpense] = useState(null);
+  const [expenseForm, setExpenseForm] = useState({ date: localToday(), amount: "", expenseType: "", paymentCategory: "M-Pesa", paymentSource: "", payee: "", details: "", remarks: "" });
+  const [expenseFilters, setExpenseFilters] = useState({ from: getDateRange("today").from, to: getDateRange("today").to, expenseType: "all", paymentCategory: "all", paymentSource: "all", payee: "all", search: "" });
   const [suppliers, setSuppliers] = useState([]);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
   const [supplierForm, setSupplierForm] = useState({ name: "", phone: "", email: "", contactPerson: "", krapin: "", address: "", idNumber: "" });
@@ -341,6 +346,106 @@ export default function Purchase() {
   const loadSuppliersData = async () => {
     const list = await getSuppliers();
     setSuppliers(list);
+  };
+
+  const loadExpenses = async () => {
+    try {
+      const result = await db.allDocs({ startkey: "expense:", endkey: "expense:\uffff", include_docs: true });
+      setExpenses(result.rows.map((row) => row.doc).filter((doc) => doc && doc.type === "expense"));
+    } catch (error) {
+      console.error("Failed to load expenses", error);
+      showToast("Could not load expenses.");
+    }
+  };
+
+  useEffect(() => { loadExpenses(); }, []);
+
+  const PAYMENT_SOURCE_OPTIONS = {
+    "M-Pesa": ["M-Pesa Till", "M-Pesa Agent", "Director's Personal M-Pesa"],
+    Cash: ["Cash Collection", "Cash Float", "Director's Personal Cash"],
+    Bank: ["KCB Bank", "Equity Bank", "Co-operative Bank", "Other Bank"],
+    Card: ["Card Terminal"],
+    Other: ["Other Source"],
+  };
+  const expenseTypes = uniqueNames(expenses.map((item) => item.expenseType));
+  const expensePayees = uniqueNames(expenses.map((item) => item.payee));
+  const expenseSources = uniqueNames(expenses.map((item) => item.paymentSource));
+  const filteredExpenses = expenses.filter((item) => {
+    const day = String(item.date || "").slice(0, 10);
+    const f = expenseFilters;
+    if (f.from && day < f.from) return false;
+    if (f.to && day > f.to) return false;
+    if (f.expenseType !== "all" && item.expenseType !== f.expenseType) return false;
+    if (f.paymentCategory !== "all" && item.paymentCategory !== f.paymentCategory) return false;
+    if (f.paymentSource !== "all" && item.paymentSource !== f.paymentSource) return false;
+    if (f.payee !== "all" && item.payee !== f.payee) return false;
+    const query = f.search.trim().toLowerCase();
+    return !query || [item.expenseType, item.payee, item.details, item.remarks, item.paymentSource, item.paymentCategory].some((v) => String(v || "").toLowerCase().includes(query));
+  }).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const expenseTotal = filteredExpenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const expenseTypeTotals = filteredExpenses.reduce((acc, item) => { const key = item.expenseType || "Unspecified"; acc[key] = (acc[key] || 0) + (Number(item.amount) || 0); return acc; }, {});
+  const biggestExpenseType = Object.entries(expenseTypeTotals).sort((a, b) => b[1] - a[1])[0];
+  const expenseSourceTotals = filteredExpenses.reduce((acc, item) => { const key = item.paymentSource || "Unspecified"; acc[key] = (acc[key] || 0) + (Number(item.amount) || 0); return acc; }, {});
+
+  const openExpenseForm = (expense = null) => {
+    setEditingExpense(expense);
+    setExpenseForm(expense ? { date: String(expense.date || "").slice(0, 10), amount: String(expense.amount ?? ""), expenseType: expense.expenseType || "", paymentCategory: expense.paymentCategory || "M-Pesa", paymentSource: expense.paymentSource || "", payee: expense.payee || "", details: expense.details || "", remarks: expense.remarks || "" } : { date: localToday(), amount: "", expenseType: "", paymentCategory: "M-Pesa", paymentSource: "", payee: "", details: "", remarks: "" });
+    setShowExpenseModal(true);
+  };
+  const saveExpense = async (event) => {
+    event?.preventDefault();
+    const amount = Number(expenseForm.amount);
+    if (!expenseForm.date) return alert("Select the expense date.");
+    if (!expenseForm.expenseType.trim()) return alert("Enter the expense type.");
+    if (!Number.isFinite(amount) || amount <= 0) return alert("Enter an amount greater than zero.");
+    if (!expenseForm.paymentCategory) return alert("Select a payment category.");
+    if (!expenseForm.paymentSource.trim()) return alert("Select or enter the payment source.");
+    if (!expenseForm.payee.trim()) return alert("Enter whom the payment was made to.");
+    const timestamp = new Date(`${expenseForm.date}T12:00:00`).toISOString();
+    const record = {
+      ...(editingExpense || {}),
+      _id: editingExpense?._id || `expense:${expenseForm.date}:${Date.now()}:${Math.floor(Math.random() * 1000)}`,
+      type: "expense", entryType: "expense", date: timestamp, amount: Number(amount.toFixed(2)), totalCost: Number(amount.toFixed(2)),
+      expenseType: expenseForm.expenseType.trim(), category: expenseForm.expenseType.trim(),
+      paymentCategory: expenseForm.paymentCategory, paymentSource: expenseForm.paymentSource.trim(),
+      payee: expenseForm.payee.trim(), details: expenseForm.details.trim(), remarks: expenseForm.remarks.trim(),
+    };
+    try {
+      await db.put(record);
+      setShowExpenseModal(false); setEditingExpense(null);
+      await loadExpenses();
+      window.dispatchEvent(new CustomEvent("bosco:db-changed", { detail: { types: ["expense"] } }));
+      showToast(editingExpense ? "Expense updated" : "Expense saved");
+    } catch (error) { console.error("Failed to save expense", error); alert(error.message || "Could not save expense."); }
+  };
+  const deleteExpense = async (expense) => {
+    if (!window.confirm(`Delete expense “${expense.expenseType}” paid to “${expense.payee}”?`)) return;
+    try {
+      await removeAndQueueSyncDoc(db, expense);
+      await loadExpenses();
+      window.dispatchEvent(new CustomEvent("bosco:db-changed", { detail: { types: ["expense"] } }));
+      showToast("Expense deleted");
+    } catch (error) { console.error("Failed to delete expense", error); alert(error.message || "Could not delete expense."); }
+  };
+  const exportExpensesCsv = () => {
+    const rows = [["Date", "Expense type", "Whom paid", "Details", "Payment category", "Payment source", "Amount", "Remarks"], ...filteredExpenses.map((e) => [String(e.date || "").slice(0, 10), e.expenseType, e.payee, e.details, e.paymentCategory, e.paymentSource, e.amount, e.remarks])];
+    const csv = rows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a"); a.href = url; a.download = `expenses-${expenseFilters.from}-to-${expenseFilters.to}.csv`; a.click(); URL.revokeObjectURL(url);
+  };
+  const exportExpensesPdf = () => {
+    const pdf = new jsPDF({ orientation: "landscape" });
+    pdf.setFontSize(16); pdf.text("Expense Report", 14, 16);
+    pdf.setFontSize(9); pdf.text(`Period: ${expenseFilters.from || "All"} to ${expenseFilters.to || "All"}`, 14, 23);
+    let y = 32; const cols = ["Date", "Type", "Payee", "Details", "Category", "Source", "Amount", "Remarks"];
+    pdf.setFont(undefined, "bold"); pdf.text(cols, [14, 39, 66, 96, 139, 174, 218, 244], y);
+    y += 7; pdf.setFont(undefined, "normal");
+    filteredExpenses.forEach((e) => {
+      if (y > 185) { pdf.addPage(); y = 18; } const vals = [String(e.date || "").slice(0, 10), e.expenseType || "", e.payee || "", e.details || "", e.paymentCategory || "", e.paymentSource || "", `KSh ${Number(e.amount || 0).toLocaleString()}`, e.remarks || ""];
+      pdf.text(vals.map((v, i) => pdf.splitTextToSize(String(v), [23, 24, 27, 40, 32, 40, 24, 38][i])[0]), [14, 39, 66, 96, 139, 174, 218, 244], y); y += 7;
+    });
+    y += 4; pdf.setFont(undefined, "bold"); pdf.text(`Total: KSh ${expenseTotal.toLocaleString()}`, 244, Math.min(y, 195), { align: "right" });
+    pdf.save(`expenses-${expenseFilters.from}-to-${expenseFilters.to}.pdf`);
   };
 
   const handleImportCsv = async (event) => {
@@ -1714,6 +1819,7 @@ export default function Purchase() {
   };
   // Single and batch saves share one lock so they can never run together.
   const handleSave = () => runOnce("purchase", savePurchaseRecord);
+  const handleExpenseSubmit = (event) => { event.preventDefault(); return runOnce("expense", saveExpense); };
   const handleSaveBatch = (items) => runOnce("purchase", () => savePurchaseBatch(items));
   const handleAddSupplier = (event) => {
     event?.preventDefault();
@@ -1980,18 +2086,17 @@ export default function Purchase() {
         >
           ↻ Hard Refresh
         </button>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#133e42] bg-[#133e42] p-6 text-white shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#133e42] bg-[#133e42] p-4 text-white shadow-sm">
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-bold text-white">
               🚚 Purchases & Expenses
             </h1>
             <p className="mt-1 text-sm text-teal-50">
-              Record inventory purchases and non-stock expenses, attributed to departments, products, or payees.
+              Record inventory purchases separately from operating expenses.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => { setForm({ ...emptyForm, entryType: "stock", purchaseDate: localToday() }); setBatchItems([]); setShowPurchaseModal(true); }} className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-600">Add Purchase</button>
-            <button type="button" onClick={() => { setForm({ ...emptyForm, entryType: "expense", category: "Other", purchaseDate: localToday() }); setBatchItems([]); setShowPurchaseModal(true); }} className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600">Add Expense</button>
             <button type="button" onClick={() => setShowSupplierModal(true)} className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#133e42] transition hover:bg-teal-50">Add Supplier</button>
             <label className="cursor-pointer rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#133e42] transition hover:bg-teal-50">
               Import CSV
@@ -2001,6 +2106,7 @@ export default function Purchase() {
         </div>
         <nav role="tablist" aria-label="Purchase workspace" className="flex overflow-x-auto border-b border-slate-200">
           {[
+            { id: "expenses", label: "Expenses" },
             { id: "history", label: "Purchase History" },
             { id: "dues", label: "Supplier Dues & Scheduling" },
             { id: "payments", label: "Payment Reports" },
@@ -2409,6 +2515,37 @@ export default function Purchase() {
                   </table>
                 </div>
               </section>
+              {showExpenseModal && (() => {
+                const field = "mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900";
+                const label = "block text-xs font-semibold text-slate-600";
+                const sources = PAYMENT_SOURCE_OPTIONS[expenseForm.paymentCategory] || [];
+                const setField = (name, value) => setExpenseForm((prev) => ({ ...prev, [name]: value, ...(name === "paymentCategory" ? { paymentSource: "" } : {}) }));
+                return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3" onClick={(e) => { if (e.target === e.currentTarget) setShowExpenseModal(false); }}>
+                  <form onSubmit={handleExpenseSubmit} className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+                    <div className="flex items-center justify-between"><h2 className="text-lg font-bold text-slate-900">{editingExpense ? "Edit expense" : "Add expense"}</h2><button type="button" onClick={() => setShowExpenseModal(false)} className="rounded-lg px-3 py-1 text-slate-500 hover:bg-slate-100">✕</button></div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <label className={label}>Date<input required type="date" className={field} value={expenseForm.date} onChange={(e) => setField("date", e.target.value)} /></label>
+                      <label className={label}>Amount (KSh)<input required min="0.01" step="0.01" type="number" className={field} placeholder="0.00" value={expenseForm.amount} onChange={(e) => setField("amount", e.target.value)} /></label>
+                      <label className={label}>Expense type<input required list="expense-type-suggestions" className={field} placeholder="e.g. Electricity, Transport" value={expenseForm.expenseType} onChange={(e) => setField("expenseType", e.target.value)} /><datalist id="expense-type-suggestions">{expenseTypes.map((v) => <option key={v} value={v} />)}</datalist></label>
+                      <label className={label}>Whom paid<input required list="expense-payee-suggestions" className={field} placeholder="Payee / recipient" value={expenseForm.payee} onChange={(e) => setField("payee", e.target.value)} /><datalist id="expense-payee-suggestions">{expensePayees.map((v) => <option key={v} value={v} />)}</datalist></label>
+                      <label className={label}>Payment category<select required className={field} value={expenseForm.paymentCategory} onChange={(e) => setField("paymentCategory", e.target.value)}>{["M-Pesa", "Cash", "Bank", "Card", "Other"].map((v) => <option key={v}>{v}</option>)}</select></label>
+                      <label className={label}>Payment source<input required list="expense-source-suggestions" className={field} placeholder="Choose or enter source" value={expenseForm.paymentSource} onChange={(e) => setField("paymentSource", e.target.value)} /><datalist id="expense-source-suggestions">{[...new Set([...sources, ...expenseSources])].map((v) => <option key={v} value={v} />)}</datalist></label>
+                      <label className={`${label} sm:col-span-2`}>Details (optional)<input className={field} placeholder="What was the expense for?" value={expenseForm.details} onChange={(e) => setField("details", e.target.value)} /></label>
+                      <label className={`${label} sm:col-span-2`}>Remarks (optional)<textarea rows="2" className={field} value={expenseForm.remarks} onChange={(e) => setField("remarks", e.target.value)} /></label>
+                    </div>
+                    <div className="flex justify-end gap-2 border-t border-slate-100 pt-3"><button type="button" onClick={() => setShowExpenseModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600">Cancel</button><button type="submit" disabled={busy.expense} className="rounded-lg bg-[#14645b] px-5 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy.expense ? "Saving…" : editingExpense ? "Update expense" : "Save expense"}</button></div>
+                  </form>
+                </div>;
+              })()}
+
+              <section id="expenses-tab-panel" role="tabpanel" hidden={activePurchaseTab !== "expenses"} className="lg:col-span-2 min-w-0 space-y-4 rounded-2xl border border-[#d6e1df] bg-white p-5 shadow-sm">
+                <div className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="text-lg font-bold text-slate-900">Expenses ({filteredExpenses.length})</h2><p className="text-xs text-slate-500">Independent expense records; these do not create stock or supplier balances.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={exportExpensesCsv} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Export CSV</button><button type="button" onClick={exportExpensesPdf} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Export PDF</button><button type="button" onClick={() => openExpenseForm()} className="rounded-lg bg-[#14645b] px-4 py-2 text-xs font-semibold text-white">+ Add Expense</button></div></div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="rounded-xl bg-[#eaf3ef] p-4"><p className="text-xs text-slate-600">Total spent</p><p className="mt-1 text-xl font-bold">KSh {expenseTotal.toLocaleString(undefined, { maximumFractionDigits: 2 })}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-600">Number of entries</p><p className="mt-1 text-xl font-bold">{filteredExpenses.length}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-600">Biggest expense type</p><p className="mt-1 truncate text-base font-bold">{biggestExpenseType?.[0] || "—"}</p><p className="text-xs text-slate-500">{biggestExpenseType ? `KSh ${biggestExpenseType[1].toLocaleString()}` : "No entries"}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-600">Payment sources</p><div className="mt-1 space-y-1">{Object.entries(expenseSourceTotals).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, amount]) => <p key={name} className="flex justify-between gap-2 text-xs"><span className="truncate">{name}</span><b>KSh {amount.toLocaleString()}</b></p>)}{!Object.keys(expenseSourceTotals).length && <p className="text-sm">—</p>}</div></div></div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="text-xs font-semibold text-slate-600">From<input type="date" className="mt-1 w-full rounded-lg border border-slate-300 p-2" value={expenseFilters.from} onChange={(e) => setExpenseFilters((f) => ({ ...f, from: e.target.value }))} /></label><label className="text-xs font-semibold text-slate-600">To<input type="date" className="mt-1 w-full rounded-lg border border-slate-300 p-2" value={expenseFilters.to} onChange={(e) => setExpenseFilters((f) => ({ ...f, to: e.target.value }))} /></label><label className="text-xs font-semibold text-slate-600">Expense type<select className="mt-1 w-full rounded-lg border border-slate-300 p-2" value={expenseFilters.expenseType} onChange={(e) => setExpenseFilters((f) => ({ ...f, expenseType: e.target.value }))}><option value="all">All types</option>{expenseTypes.map((v) => <option key={v}>{v}</option>)}</select></label><label className="text-xs font-semibold text-slate-600">Payment category<select className="mt-1 w-full rounded-lg border border-slate-300 p-2" value={expenseFilters.paymentCategory} onChange={(e) => setExpenseFilters((f) => ({ ...f, paymentCategory: e.target.value }))}><option value="all">All categories</option>{["M-Pesa", "Cash", "Bank", "Card", "Other"].map((v) => <option key={v}>{v}</option>)}</select></label><label className="text-xs font-semibold text-slate-600">Payment source<select className="mt-1 w-full rounded-lg border border-slate-300 p-2" value={expenseFilters.paymentSource} onChange={(e) => setExpenseFilters((f) => ({ ...f, paymentSource: e.target.value }))}><option value="all">All sources</option>{expenseSources.map((v) => <option key={v}>{v}</option>)}</select></label><label className="text-xs font-semibold text-slate-600">Whom paid<select className="mt-1 w-full rounded-lg border border-slate-300 p-2" value={expenseFilters.payee} onChange={(e) => setExpenseFilters((f) => ({ ...f, payee: e.target.value }))}><option value="all">All payees</option>{expensePayees.map((v) => <option key={v}>{v}</option>)}</select></label><label className="text-xs font-semibold text-slate-600 sm:col-span-2">Search<input className="mt-1 w-full rounded-lg border border-slate-300 p-2" placeholder="Search type, payee, details, remarks..." value={expenseFilters.search} onChange={(e) => setExpenseFilters((f) => ({ ...f, search: e.target.value }))} /></label></div>
+                <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-[#eaf3ef] text-xs uppercase text-slate-600"><tr>{["Date", "Expense type", "Whom paid", "Details", "Payment category", "Payment source", "Amount", "Remarks", "Actions"].map((v) => <th key={v} className="whitespace-nowrap p-3">{v}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{Object.entries(filteredExpenses.reduce((groups, item) => { const day = String(item.date || "").slice(0, 10); (groups[day] ||= []).push(item); return groups; }, {})).map(([day, items]) => <React.Fragment key={day}><tr className="bg-slate-50"><th colSpan="9" className="px-3 py-2 text-left text-xs font-bold">{day} <span className="font-normal text-slate-500">· {items.length} entries · Daily subtotal: KSh {items.reduce((sum, e) => sum + (Number(e.amount) || 0), 0).toLocaleString()}</span></th></tr>{items.map((e) => <tr key={e._id} className="hover:bg-slate-50"><td className="whitespace-nowrap p-3">{day}</td><td className="p-3 font-semibold">{e.expenseType || e.category || "—"}</td><td className="p-3">{e.payee || "—"}</td><td className="p-3">{e.details || "—"}</td><td className="p-3">{e.paymentCategory || "—"}</td><td className="p-3">{e.paymentSource || "—"}</td><td className="whitespace-nowrap p-3 font-semibold">KSh {Number(e.amount || e.totalCost || 0).toLocaleString()}</td><td className="p-3">{e.remarks || "—"}</td><td className="whitespace-nowrap p-3"><div className="flex gap-2"><button type="button" onClick={() => openExpenseForm(e)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold">Edit</button><button type="button" onClick={() => deleteExpense(e)} className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600">Delete</button></div></td></tr>)}</React.Fragment>)}{filteredExpenses.length === 0 && <tr><td colSpan="9" className="p-8 text-center text-sm text-slate-500">No expenses match the selected filters.</td></tr>}</tbody></table></div>
+                <div className="rounded-xl border border-slate-200 p-4"><h3 className="mb-2 text-sm font-bold">Expense type breakdown</h3>{Object.entries(expenseTypeTotals).sort((a, b) => b[1] - a[1]).map(([name, amount]) => <div key={name} className="flex justify-between border-b border-slate-100 py-2 text-sm"><span>{name}</span><b>KSh {amount.toLocaleString()}</b></div>)}{!Object.keys(expenseTypeTotals).length && <p className="text-sm text-slate-500">No expense breakdown for this period.</p>}</div>
+              </section>
+
               <div id="history-tab-panel" role="tabpanel" hidden={activePurchaseTab !== "history"} className="purchase-history-report lg:col-span-2 min-w-0 space-y-4 rounded-2xl border border-[#d6e1df] bg-white p-6 shadow-sm">
                 <div className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
                   <h2 className="text-lg font-bold text-slate-900">Purchase History ({sortedPurchases.length})</h2>
