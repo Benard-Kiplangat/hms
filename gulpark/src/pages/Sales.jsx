@@ -278,7 +278,7 @@ export default function Sales() {
   const { currentUser } = useAuth();
   const { config } = useBusinessConfig();
   const isCashier = currentUser?.role === "posCashier";
-  const canManageShifts = ["owner", "generalManager"].includes(currentUser?.role);
+  const canManage = ["owner", "generalManager"].includes(currentUser?.role);
   const rangeIsValid = Boolean(startDate && endDate && startDate <= endDate);
 
   const getNextReceiptNumber = async () => {
@@ -295,7 +295,7 @@ export default function Sales() {
       try {
         const next = { ...counter, value, updatedAt: new Date().toISOString() };
         await db.put(next);
-        await db.put({ ...next, _id: `q${id}` });
+        // await db.put({ ...next, _id: `q${id}` });
         localStorage.setItem("GPric", String(value));
         return `GP-${new Date().getFullYear()}-${String(value).padStart(6, "0")}`;
       } catch (error) {
@@ -424,7 +424,7 @@ export default function Sales() {
   // ─── Load history (weekly / monthly summaries) ───────────────────────────────
   // Heavier: fetches the full period. Called explicitly — not on every refresh.
   const loadHistory = useCallback(async () => {
-    if (isCashier) return; // cashiers never need historical summary
+    if (isCashier || !canManage) return; // cashiers never need historical summary
     try {
       const endKey = getKenyanDateKey();
       const [year, month] = endKey.split("-").map(Number);
@@ -496,14 +496,15 @@ export default function Sales() {
   }, [startDate, endDate, loadSelectedRangeSales]);
 
   const handleDownloadDailySalesPdf = async () => {
-    if (!rangeIsValid || !endDate) {
+    if (!rangeIsValid || !endDate || !startDate) {
       showToast("Select a valid end date before downloading the report.");
       return;
     }
 
     setIsExportingSalesPdf(true);
     try {
-      const { start, end } = getKenyanDayRange(endDate);
+      const { start } = getKenyanDayRange(startDate);
+      const { end } = getKenyanDayRange(endDate);
       const daySales = await findSales({ timestamp: { $gte: start, $lt: end } });
       const report = buildDailySalesReport(daySales);
       const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
@@ -555,7 +556,7 @@ export default function Sales() {
       y += 6;
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(9);
-      pdf.text(`Date: ${endDate}  |  Transactions: ${report.transactions.size}`, left, y);
+      pdf.text(`Date: From ${startDate} to ${endDate}  |  Transactions: ${report.transactions.size}`, left, y);
       y += 6;
       pdf.text(
         `Units sold: ${report.quantity}  |  Total sales: KES ${formatWhole(report.total)}  |  Paid: KES ${formatWhole(report.paid)}  |  Unpaid: KES ${formatWhole(report.unpaid)}`,
@@ -1043,7 +1044,7 @@ export default function Sales() {
     } else if (!stockItem) {
       alert("No matching stock item found to update.");
     }
-    await removeAndQueueSyncDoc(db, sale);
+    // await removeAndQueueSyncDoc(db, sale);
     await loadSales();
   };
 
@@ -1179,7 +1180,7 @@ export default function Sales() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-center">
           <p className="text-xs font-semibold tracking-wide text-slate-400">
-            {isCashier ? "Sales" : "Sales Analytics"}
+            {isCashier || !canManage ? "Sales" : "Sales Analytics"}
           </p>
         </div>
 
@@ -1275,13 +1276,14 @@ export default function Sales() {
             <div className="flex gap-1 overflow-x-auto items-center justify-center no-wrap">
               {[
                 ["todaySales", "Daily Sales"],
-                ...(!isCashier ? [
+                ...(canManage ? [
                   ["weekly", "Weekly"],
                   ["monthly", "Monthly"],
                   ["userSummary", "By User"],
                   ["productSummary", "By Product"],
                 ] : []),
-                ...(canManageShifts ? [["shifts", "Shifts"]] : []),
+                ...(!isCashier ? [["productSummary", "By Product"]] : []),
+                ...(canManage ? [["shifts", "Shifts"]] : []),
               ].map(([mode, label]) => (
                 <button
                   key={mode}
@@ -1326,9 +1328,9 @@ export default function Sales() {
                 disabled={!rangeIsValid || isExportingSalesPdf}
                 className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {isExportingSalesPdf ? "Preparing PDF..." : "Download daily PDF"}
+                {isExportingSalesPdf ? "Preparing PDF..." : "Download as PDF"}
               </button>
-              <span className="text-xs text-slate-500">For {endDate || "selected end date"}</span>
+              <span className="text-xs text-slate-500">For selected date</span>
               {!rangeIsValid && (
                 <p className="mt-2 text-sm text-rose-700" role="alert">
                   Start date must be on or before end date.
@@ -1342,8 +1344,8 @@ export default function Sales() {
               {viewMode === "todaySales" && (
                 <div className="w-full max-w-2xl rounded-2xl bg-white shadow-sm sm:p-5">
                   <div className="max-w-2xl">
-                    <div className="bg-white rounded-t-xl px-4 pt-4 pb-2">
-                      <div className={`${isCashier ? 'hidden' : 'grid grid-cols-3'} gap-2 mb-2`}>
+                    <div className={`${isCashier || canManage ? 'block' : 'hidden'} bg-white rounded-t-xl px-4 pt-4 pb-2`}>
+                      <div className={`${isCashier || !canManage ? 'hidden' : 'grid grid-cols-3'} gap-2 mb-2`}>
                         <div className="rounded-xl min-w-[135px] border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
                           <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Total Revenue</p>
                           <p className="mt-0.5 truncate text-lg font-bold text-green-600">
@@ -1480,16 +1482,16 @@ export default function Sales() {
                         />
                         {!isCashier && (
                           <>
-                          <label className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-sm font-medium text-slate-700">
-                          <input
-                            type="checkbox"
-                            checked={unpaidOnly}
-                            onChange={(event) => setUnpaidOnly(event.target.checked)}
-                            className="h-4 w-4 accent-rose-800"
-                          />
-                          Unpaid only
-                        </label>
-                        
+                            <label className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-sm font-medium text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={unpaidOnly}
+                                onChange={(event) => setUnpaidOnly(event.target.checked)}
+                                className="h-4 w-4 accent-rose-800"
+                              />
+                              Unpaid only
+                            </label>
+
                             <select
                               aria-label="Sales history period"
                               value={salesPeriod}
@@ -1566,13 +1568,13 @@ export default function Sales() {
                   </div>
                 )
               }
-              {viewMode === "shifts" && canManageShifts && (
+              {viewMode === "shifts" && canManage && (
                 <div className="w-full max-w-2xl min-w-0">
                   <ShiftManagement />
                 </div>
               )}
             </div>
-            {!isCashier && analyticsSidebar}
+            {!isCashier && canManage && analyticsSidebar}
           </div>
         </div>
       </div>

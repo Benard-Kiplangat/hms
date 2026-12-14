@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { db, getSuppliers, addSupplier } from "../db";
+import { loadPurchasesInRange } from "../utils/loadPurchases";
+import { RANGE_PRESETS, getDateRange, matchPreset } from "../utils/dateRanges";
 import { useBusinessConfig } from "../config";
+import { importPurchasesCsv } from "../utils/importPurchasesCsv";
 import { showToast } from "../utils/toast";
 import { usePurchaseData } from "../hooks/usePurchaseData";
 import { removeAndQueueSyncDoc } from "../utils/syncQueue";
@@ -86,9 +89,39 @@ const documentKind = ({ paymentStatus, modeOfPayment }) => {
   if (modeOfPayment === "Credit" || paymentStatus === "unpaid") return "INV";
   return paymentStatus === "paid" && modeOfPayment && !["Loan", "Stock Record", "Virtual"].includes(modeOfPayment) ? "RCT" : "";
 };
-const documentNumber = (entry, date, stamp) => {
-  const kind = documentKind(entry);
-  return kind ? `${kind}-${date.replaceAll("-", "")}-${stamp}` : entry.notes.trim();
+// Rct/12/11/028 = kind / month / day / running number for that kind on that day.
+const DOCUMENT_LABEL = { INV: "Inv", RCT: "Rct" };
+const documentPrefix = (kind, date) => {
+  const [, month, day] = date.split("-");
+  return `${DOCUMENT_LABEL[kind]}/${month}/${day}/`;
+};
+// Highest number already used for this kind on this date (reads the day's saved purchases).
+const lastDocumentSequence = async (kind, date) => {
+  const prefix = documentPrefix(kind, date).toLowerCase();
+  const result = await db.allDocs({
+    include_docs: true,
+    startkey: `purchase:${date}`,
+    endkey: `purchase:${date}\uffff`,
+  });
+  return result.rows.reduce((max, row) => {
+    const no = String(row.doc?.notes || "").trim().toLowerCase();
+    const n = no.startsWith(prefix) ? parseInt(no.slice(prefix.length), 10) : 0;
+    return Number.isFinite(n) && n > max ? n : max;
+  }, 0);
+};
+// Returns an async (entry, date) => number. Lines of one save with the same kind and date share one number.
+const makeDocumentNumberer = () => {
+  const assigned = new Map();
+  return async (entry, date) => {
+    const kind = documentKind(entry);
+    if (!kind) return entry.notes.trim(); // typed by hand
+    const key = `${kind}:${date}`;
+    if (!assigned.has(key)) {
+      const next = (await lastDocumentSequence(kind, date)) + 1;
+      assigned.set(key, `${documentPrefix(kind, date)}${String(next).padStart(3, "0")}`);
+    }
+    return assigned.get(key);
+  };
 };
 const amountPaid = (entry, total) => {
   if (entry.paymentStatus !== "paid" || entry.modeOfPayment === "Credit") return 0;
@@ -114,7 +147,7 @@ const emptyForm = {
   paymentChannel: "",
   paymentReference: "",
   paymentStatus: "paid",
-  purchaseDate: new Date().toISOString().slice(0, 10),
+  purchaseDate: localToday(),
   scheduledPaymentDate: "",
   notes: ""
 };
@@ -222,19 +255,17 @@ export default function Purchase() {
   const [duesProcessedOnFilter, setDuesProcessedOnFilter] = useState("");
   const [duesPayOnFilter, setDuesPayOnFilter] = useState("");
   const [selectedDuesIds, setSelectedDuesIds] = useState([]);
+  const [duesGroupBy, setDuesGroupBy] = useState("item"); // "item" | "supplier"
+  const [paymentGroup, setPaymentGroup] = useState(null);
   const [scheduleTargetPurchases, setScheduleTargetPurchases] = useState(null);
   const [schedulePayOn, setSchedulePayOn] = useState("");
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
   const [paymentPurchase, setPaymentPurchase] = useState(null);
-  const [paymentForm, setPaymentForm] = useState({ amount: "", method: "Mpesa", reference: "", date: new Date().toISOString().slice(0, 10) });
+  const [paymentForm, setPaymentForm] = useState({ amount: "", method: "Mpesa", reference: "", date: localToday() });
   const [printPurchase, setPrintPurchase] = useState(null);
   const [printTimestamp, setPrintTimestamp] = useState("");
-  const [dateFrom, setDateFrom] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 30);
-    return d.toISOString().slice(0, 10);
-  });
-  const [dateTo, setDateTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dateFrom, setDateFrom] = useState(() => getDateRange("today").from);
+  const [dateTo, setDateTo] = useState(() => getDateRange("today").to);
   const DEFAULT_HISTORY_FILTERS = {
     search: "",
     supplier: "all",
@@ -296,35 +327,9 @@ export default function Purchase() {
       return (!startKey || day >= startKey) && (!endKey || day <= endKey);
     };
     try {
-      const [datedResult, legacyResult] = await Promise.all([
-        db.allDocs({
-          include_docs: true,
-          startkey: startKey ? `purchase:${startKey}` : "purchase:",
-          endkey: endKey ? `purchase:${endKey}\uffff` : "purchase:\uffff",
-        }),
-        db.allDocs({
-          include_docs: true,
-          startkey: "purchase:",
-          endkey: "purchase:\uffff",
-        }),
-      ]);
-      const datedPurchases = datedResult.rows
-        .map((row) => row.doc)
-        .filter((doc) => doc?.type === "purchase" && isInRange(doc));
-      const legacyPurchases = legacyResult.rows
-        .map((row) => row.doc)
-        .filter((doc) =>
-          doc?.type === "purchase" &&
-          !/^purchase:\d{4}-\d{2}-\d{2}:/.test(doc._id || "") &&
-          isInRange(doc)
-        );
+      const purchases = (await loadPurchasesInRange(db, startKey, endKey)).filter(isInRange);
       if (requestId === purchaseLoadId.current) {
-        const purchasesById = new Map(
-          [...datedPurchases, ...legacyPurchases].map((purchase) => [purchase._id, purchase])
-        );
-        setPurchaseHistory([...purchasesById.values()].sort(
-          (a, b) => new Date(b.date) - new Date(a.date)
-        ));
+        setPurchaseHistory(purchases);
       }
     } catch (error) {
       console.error("Failed to load purchases for the selected date range:", error);
@@ -338,6 +343,22 @@ export default function Purchase() {
     setSuppliers(list);
   };
 
+  const handleImportCsv = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const result = await importPurchasesCsv(await file.text(), {
+      products,
+      suppliers,
+      existing: purchaseHistory,        // your loaded purchases array
+      persist: persistPurchase,
+      addStock: false,            // true = also add the quantities to stock
+    });
+    await loadPurchases(dateFrom, dateTo);
+    alert(`Imported ${result.saved}, skipped ${result.skipped.length}, errors ${result.errors.length}` +
+      result.errors.slice(0, 5).map((e) => `\nLine ${e.line ?? "?"}: ${e.message}`).join(""));
+  };
+
   const handleChange = (field, value) => {
     if (field === "item") {
       const matchingProducts = products.filter(
@@ -346,21 +367,20 @@ export default function Purchase() {
       const product = matchingProducts.find(
         (candidate) => String(candidate.unit || "").trim().toLowerCase() === form.units.trim().toLowerCase()
       ) || matchingProducts[0];
-      setForm((prev) => ({
-        ...prev,
-        item: value,
-        productId: product?._id || "",
-        source: product
-          ? getProductSources(product).includes(prev.source)
-            ? prev.source
-            : getProductSources(product)[0] || prev.source
-          : prev.source,
-        units: product?.unit || prev.units,
-        entryType: product ? "stock" : "expense",
-        category: product
-          ? "Food & Ingredients"
-          : prev.category === "Food & Ingredients" ? "Other" : prev.category,
-      }));
+      setForm((prev) => {
+        const matched = prev.entryType === "expense" ? undefined : product; // expenses never link to a product
+        return {
+          ...prev,
+          item: value,
+          productId: matched?._id || "",
+          source: matched
+            ? getProductSources(matched).includes(prev.source)
+              ? prev.source
+              : getProductSources(matched)[0] || prev.source
+            : prev.source,
+          units: matched?.unit || prev.units,
+        };
+      });
       return;
     }
     if (field === "supplierName") {
@@ -495,7 +515,7 @@ export default function Purchase() {
     }
   };
 
-  const handleSave = async () => {
+  const savePurchaseRecord = async () => {
     if (!form.item.trim()) return alert("Please enter the item name purchased.");
     if (!form.purchaseDate) return alert("Select a purchase date.");
     const quantity = Number(form.quantity);
@@ -533,6 +553,7 @@ export default function Purchase() {
     const supplierObj = suppliers.find(s => s._id === form.supplierId);
     const purchaseTimestamp = new Date(`${form.purchaseDate}T12:00:00`).toISOString();
     const initialPaidAmount = amountPaid(form, totalCost);
+    const documentNo = await makeDocumentNumberer()(form, form.purchaseDate);
     const record = {
       _id: `purchase:${form.purchaseDate}:${Date.now()}:${Math.floor(Math.random() * 1000)}`,
       type: "purchase",
@@ -547,7 +568,6 @@ export default function Purchase() {
       supplierId: form.supplierId || null,
       supplierName: supplierObj?.name || form.supplierName.trim() || "Unspecified Supplier",
       supplierPin: supplierObj ? supplierObj.krapin : null,
-      digitaxSupplierId: supplierObj ? supplierObj.digitaxSupplierId : null,
       quantity,
       units,
       location: form.location,
@@ -556,7 +576,7 @@ export default function Purchase() {
       paymentChannel: form.paymentStatus === "unpaid" ? "" : form.paymentChannel,
       paymentReference: form.paymentStatus === "paid" ? form.paymentReference : "",
       totalCost,
-      notes: documentNumber(form, form.purchaseDate, Date.now().toString().slice(-6)),
+      notes: documentNo,
       remarks: form.remarks.trim(),
       date: purchaseTimestamp,
       paymentStatus: savedStatus(form.paymentStatus, initialPaidAmount, totalCost),
@@ -591,7 +611,7 @@ export default function Purchase() {
     }
   };
 
-  const handleAddSupplier = async (event) => {
+  const addSupplierRecord = async (event) => {
     event?.preventDefault();
     if (!supplierForm.name.trim()) return alert("Supplier Name is required.");
     if (suppliers.some((supplier) =>
@@ -661,7 +681,6 @@ export default function Purchase() {
       supplierId: form.supplierId || null,
       supplierName: supplierObj?.name || form.supplierName.trim() || "Unspecified Supplier",
       supplierPin: supplierObj ? supplierObj.krapin : null,
-      digitaxSupplierId: supplierObj ? supplierObj.digitaxSupplierId : null,
       quantity,
       unitCost,
       units: form.units,
@@ -693,6 +712,8 @@ export default function Purchase() {
       location: prev.location,
       notes: prev.notes,
       source: prev.source,
+      entryType: prev.entryType,
+      category: prev.category,
     }));
     showToast(`Added "${itemToAdd.item}" to invoice`);
     return itemToAdd;
@@ -710,16 +731,18 @@ export default function Purchase() {
     }
   };
 
-  const handleSaveBatch = async (items = batchItems) => {
+  const savePurchaseBatch = async (items = batchItems) => {
     if (items.length === 0) {
       alert("Please add at least one item to the bulk batch before saving.");
       return;
     }
 
     const batchId = `batch:${Date.now()}:${Math.floor(Math.random() * 1000)}`;
-    const stamp = Date.now().toString().slice(-6);
+    const numberFor = makeDocumentNumberer();
+    const numbers = [];
+    for (const item of items) numbers.push(await numberFor(item, item.purchaseDate));
     const records = items.map((item, index) => ({
-      _id: `purchase:${item.purchaseDate}:${Date.now()}:${index}:${Math.floor(Math.random() * 1000)}`,
+      _id: `purchase:${item.purchaseDate}:${Date.now()}:${index}`,
       type: "purchase",
       entryType: item.entryType,
       batchId,
@@ -733,7 +756,6 @@ export default function Purchase() {
       supplierId: item.supplierId,
       supplierName: item.supplierName,
       supplierPin: item.supplierPin,
-      digitaxSupplierId: item.digitaxSupplierId,
       quantity: item.quantity,
       units: item.units,
       location: item.location,
@@ -742,7 +764,7 @@ export default function Purchase() {
       paymentChannel: item.paymentStatus === "unpaid" ? "" : item.paymentChannel,
       paymentReference: item.paymentStatus === "paid" ? item.paymentReference : "",
       totalCost: item.totalCost,
-      notes: documentNumber(item, item.purchaseDate, stamp),
+      notes: numbers[index],
       remarks: item.remarks,
       date: new Date(`${item.purchaseDate}T12:00:00`).toISOString(),
       paymentStatus: savedStatus(item.paymentStatus, amountPaid(item, item.totalCost), item.totalCost),
@@ -836,6 +858,10 @@ export default function Purchase() {
     ...products.map((product) => product.name),
     ...purchaseHistory.map((purchase) => purchase.item),
   ]);
+  const stockItemSuggestions = uniqueNames(products.map((product) => product.name));
+  const expenseSuggestions = uniqueNames(
+    purchaseHistory.filter((purchase) => purchase.entryType === "expense").map((purchase) => purchase.item)
+  );
   const purchaseSupplierSuggestions = uniqueNames([
     ...LEGACY_SUPPLIER_SUGGESTIONS,
     ...suppliers.map((supplier) => supplier.name),
@@ -916,10 +942,26 @@ export default function Purchase() {
     );
   });
 
+  const rangePreset = matchPreset(dateFrom, dateTo);
+  const applyRangePreset = (value) => {
+    if (value === "custom") return;
+    const range = getDateRange(value);
+    setDateFrom(range.from);
+    setDateTo(range.to);
+  };
+  const renderRangePicker = () => (
+    <label className="text-xs font-semibold text-slate-600">
+      Quick range
+      <select value={rangePreset} onChange={(e) => applyRangePreset(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm">
+        {rangePreset === "custom" && <option value="custom">Custom range</option>}
+        {RANGE_PRESETS.map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}
+      </select>
+    </label>
+  );
+
   const clearPurchaseFilters = () => {
     setHistoryFilters(DEFAULT_HISTORY_FILTERS);
-    setDateFrom("");
-    setDateTo("");
+    applyRangePreset("today");
   };
 
   const paymentModeOptions = [...new Set(purchaseHistory.map(getHistoryPaymentMode))]
@@ -937,6 +979,7 @@ export default function Purchase() {
           className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
         />
       </label>
+      {renderRangePicker()}
       <label className="text-xs font-semibold text-slate-600">
         Purchase from
         <input
@@ -1153,6 +1196,40 @@ export default function Purchase() {
   const allSelectableDuesSelected =
     selectableDuesPurchases.length > 0 &&
     selectedDuesPurchases.length === selectableDuesPurchases.length;
+  // One row per supplier, built only from the purchases currently in view (after every filter).
+  const duesSupplierGroups = duesGroupBy !== "supplier" ? [] : (() => {
+    const map = new Map();
+    duesPurchases.forEach((p) => {
+      const name = (p.supplierName || "Unspecified Supplier").trim();
+      const key = p.supplierId || `name:${name.toLowerCase()}`;
+      if (!map.has(key)) map.set(key, { key, supplierName: name, purchases: [] });
+      map.get(key).purchases.push(p);
+    });
+    const sum = (list, fn) => Number(list.reduce((t, p) => t + fn(p), 0).toFixed(2));
+    return [...map.values()]
+      .map((g) => {
+        const purchases = g.purchases.slice().sort((a, b) => new Date(a.date) - new Date(b.date)); // oldest first
+        const due = purchases.filter((p) => getPurchaseOutstanding(p) > 0);
+        const payOns = [...new Set(due.map((p) => getPurchasePayOnDate(p) || ""))];
+        const statuses = due.map((p) => getDuesStatus(p, getPurchaseOutstanding(p), todayKey));
+        return {
+          ...g,
+          purchases,
+          due,
+          total: sum(purchases, (p) => Number(p.totalCost) || 0),
+          paid: sum(purchases, getPurchasePaidAmount),
+          outstanding: sum(purchases, getPurchaseOutstanding),
+          payOn: payOns.length === 1 ? payOns[0] : "",
+          mixedPayOn: payOns.length > 1,
+          status: !due.length ? "paid" : statuses.includes("overdue") ? "overdue" : statuses.every((x) => x === "scheduled") ? "scheduled" : "unpaid",
+          latestPayment: purchases.map(getLatestPurchasePayment).filter(Boolean).sort((a, b) => new Date(b.date) - new Date(a.date))[0],
+        };
+      })
+      .sort((a, b) => b.outstanding - a.outstanding || a.supplierName.localeCompare(b.supplierName));
+  })();
+  const paymentDueTotal = paymentGroup
+    ? Number(paymentGroup.due.reduce((t, p) => t + getPurchaseOutstanding(p), 0).toFixed(2))
+    : paymentPurchase ? getPurchaseOutstanding(paymentPurchase) : 0;
   const paymentActivity = sortedPurchases.flatMap((purchase) => {
     const history = Array.isArray(purchase.paymentHistory) ? purchase.paymentHistory : [];
     const payments = history.length > 0
@@ -1361,7 +1438,7 @@ export default function Purchase() {
   const printPaymentsReport = () => triggerWindowPrint("payments-report-printing");
 
   const duesExportHeaders = [
-    "Purchase_Date", "Supplier", "Item", "Invoice", "Total_Cost",
+    "Purchase_Date", "Supplier", "Item", "Invoice_No", "Total_Cost",
     "Paid", "Outstanding", "Processed_On", "Pay_On", "Status", "Last_Payment",
   ];
   const duesExportRows = duesPurchases.map((purchase) => {
@@ -1534,53 +1611,117 @@ export default function Purchase() {
 
   const openPaymentForm = (purchase) => {
     const outstanding = getPurchaseOutstanding(purchase);
+    setPaymentGroup(null);
     setPaymentPurchase(purchase);
     setPaymentForm({
       amount: outstanding.toFixed(2),
       method: "Mpesa",
       reference: "",
-      date: new Date().toISOString().slice(0, 10),
+      date: localToday(),
     });
   };
 
-  const saveSupplierPayment = async (event) => {
+  // Pays every outstanding purchase of this supplier that is in the current view.
+  const openGroupPaymentForm = (group) => {
+    if (group.due.length === 0) return;
+    const total = group.due.reduce((t, p) => t + getPurchaseOutstanding(p), 0);
+    setPaymentPurchase(null);
+    setPaymentGroup(group);
+    setPaymentForm({
+      amount: total.toFixed(2),
+      method: "Mpesa",
+      reference: "",
+      date: localToday(),
+    });
+  };
+
+  const closePayment = () => {
+    setPaymentPurchase(null);
+    setPaymentGroup(null);
+  };
+
+  const toggleGroupSelection = (group) => {
+    const ids = group.due.map((p) => p._id);
+    const allSelected = ids.length > 0 && ids.every((id) => selectedDuesIdSet.has(id));
+    setSelectedDuesIds((prev) =>
+      allSelected ? prev.filter((id) => !ids.includes(id)) : [...new Set([...prev, ...ids])]
+    );
+  };
+
+  const recordSupplierPayment = async (event) => {
     event.preventDefault();
-    if (!paymentPurchase) return;
+    const targets = paymentGroup ? paymentGroup.due : paymentPurchase ? [paymentPurchase] : [];
+    if (targets.length === 0) return;
     const amount = Number(paymentForm.amount);
-    const outstanding = getPurchaseOutstanding(paymentPurchase);
+    const outstanding = Number(targets.reduce((t, p) => t + getPurchaseOutstanding(p), 0).toFixed(2));
     if (!Number.isFinite(amount) || amount <= 0 || amount > outstanding) {
       return alert(`Enter a payment greater than 0 and no more than Ksh ${formatCurrency(outstanding)}.`);
     }
     const paymentDate = new Date(`${paymentForm.date}T12:00:00`).toISOString();
-    const paidAmount = Number((getPurchasePaidAmount(paymentPurchase) + amount).toFixed(2));
-    const paymentHistory = [
-      ...(Array.isArray(paymentPurchase.paymentHistory) ? paymentPurchase.paymentHistory : []),
-      {
-        amount,
-        method: paymentForm.method,
-        reference: paymentForm.reference.trim(),
-        date: paymentDate,
-      },
-    ];
+    let remaining = amount;
+    let paidCount = 0;
     try {
-      await db.put({
-        ...paymentPurchase,
-        paymentHistory,
-        paidAmount,
-        paymentStatus: paidAmount >= Number(paymentPurchase.totalCost) ? "paid" : "unpaid",
-        paymentDate: paidAmount >= Number(paymentPurchase.totalCost) ? paymentDate : null,
-        latestPaymentMethod: paymentForm.method,
-      });
-      setPaymentPurchase(null);
+      for (const purchase of targets) { // oldest first; the full amount clears every line
+        const part = Number(Math.min(getPurchaseOutstanding(purchase), remaining).toFixed(2));
+        if (part <= 0) continue;
+        remaining = Number((remaining - part).toFixed(2));
+        const paidAmount = Number((getPurchasePaidAmount(purchase) + part).toFixed(2));
+        const cleared = paidAmount >= Number(purchase.totalCost);
+        await db.put({
+          ...purchase,
+          paymentHistory: [
+            ...(Array.isArray(purchase.paymentHistory) ? purchase.paymentHistory : []),
+            { amount: part, method: paymentForm.method, reference: paymentForm.reference.trim(), date: paymentDate },
+          ],
+          paidAmount,
+          paymentStatus: cleared ? "paid" : "unpaid",
+          paymentDate: cleared ? paymentDate : null,
+          latestPaymentMethod: paymentForm.method,
+        });
+        paidCount += 1;
+      }
+      setSelectedDuesIds((prev) => prev.filter((id) => !targets.some((p) => p._id === id)));
+      closePayment();
       await loadPurchases(dateFrom, dateTo);
       window.dispatchEvent(new CustomEvent("bosco:db-changed", {
         detail: { types: ["purchase"] },
       }));
-      showToast("Supplier payment recorded");
+      showToast(paymentGroup
+        ? `Paid ${paidCount} ${paidCount === 1 ? "purchase" : "purchases"} for ${paymentGroup.supplierName}`
+        : "Supplier payment recorded");
     } catch (error) {
       console.error("Failed to record supplier payment", error);
       alert(error.message || "Failed to record supplier payment.");
+      await loadPurchases(dateFrom, dateTo);
     }
+  };
+
+  // ---- Double-submit protection -------------------------------------------------
+  // The ref blocks a second click instantly (state would still be stale for that click);
+  // the state only drives the disabled buttons and "Saving…" labels.
+  const submitLocks = useRef(new Set());
+  const [busy, setBusy] = useState({});
+  const runOnce = async (key, task) => {
+    if (submitLocks.current.has(key)) return;
+    submitLocks.current.add(key);
+    setBusy((prev) => ({ ...prev, [key]: true }));
+    try {
+      return await task();
+    } finally {
+      submitLocks.current.delete(key);
+      setBusy((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+  // Single and batch saves share one lock so they can never run together.
+  const handleSave = () => runOnce("purchase", savePurchaseRecord);
+  const handleSaveBatch = (items) => runOnce("purchase", () => savePurchaseBatch(items));
+  const handleAddSupplier = (event) => {
+    event?.preventDefault();
+    return runOnce("supplier", () => addSupplierRecord());
+  };
+  const saveSupplierPayment = (event) => {
+    event?.preventDefault();
+    return runOnce("payment", () => recordSupplierPayment(event));
   };
 
   const handleHardRefresh = async () => {
@@ -1849,8 +1990,13 @@ export default function Purchase() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => { setForm({ ...emptyForm, purchaseDate: localToday() }); setBatchItems([]); setShowPurchaseModal(true); }} className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-600">➕ Add Purchase</button>
-            <button type="button" onClick={() => setShowSupplierModal(true)} className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#133e42] transition hover:bg-teal-50">➕ Add Supplier</button>
+            <button type="button" onClick={() => { setForm({ ...emptyForm, entryType: "stock", purchaseDate: localToday() }); setBatchItems([]); setShowPurchaseModal(true); }} className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-600">Add Purchase</button>
+            <button type="button" onClick={() => { setForm({ ...emptyForm, entryType: "expense", category: "Other", purchaseDate: localToday() }); setBatchItems([]); setShowPurchaseModal(true); }} className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600">Add Expense</button>
+            <button type="button" onClick={() => setShowSupplierModal(true)} className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#133e42] transition hover:bg-teal-50">Add Supplier</button>
+            <label className="cursor-pointer rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#133e42] transition hover:bg-teal-50">
+              Import CSV
+              <input type="file" accept=".csv" hidden onChange={handleImportCsv} />
+            </label>
           </div>
         </div>
         <nav role="tablist" aria-label="Purchase workspace" className="flex overflow-x-auto border-b border-slate-200">
@@ -1883,6 +2029,8 @@ export default function Purchase() {
                 const sources = product ? getProductSources(product) : [];
                 const units = uniqueNames([...PURCHASE_UNITS, ...products.map((p) => p.unit)]);
                 const kind = documentKind(form);
+                const isExpense = form.entryType === "expense";
+                const itemInvalid = !isExpense && form.item.trim() !== "" && !product;
                 const showPayment = form.paymentStatus === "paid" && form.modeOfPayment !== "Credit";
                 const total = (Number(form.quantity) || 0) * (Number(form.unitCost) || 0);
                 const input = (name) => ({ value: form[name], onChange: (e) => handleChange(name, e.target.value), className: field });
@@ -1891,7 +2039,7 @@ export default function Purchase() {
                 return (
                   <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-3" onClick={(e) => { if (e.target === e.currentTarget) setShowPurchaseModal(false); }}>
                     <div role="dialog" aria-modal="true" aria-labelledby="purchase-form-title" className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
-                      <h2 id="purchase-form-title" className="mb-4 text-lg font-bold text-slate-900">Record purchase</h2>
+                      <h2 id="purchase-form-title" className="mb-4 text-lg font-bold text-slate-900">{isExpense ? "Record expense" : "Record purchase"}</h2>
                       <form
                         className="grid gap-3 grid-cols-3"
                         onSubmit={(e) => {
@@ -1904,11 +2052,16 @@ export default function Purchase() {
                         }}
                       >
                         <label className={label}>Date<input type="date" required readOnly {...input("purchaseDate")} /></label>
-                        <label className={label}>Item<input required list="purchase-item-suggestions" autoComplete="off" placeholder="Search or enter item" {...input("item")} /></label>
-                        <label className={label}>Supplier<input required list="purchase-supplier-suggestions" autoComplete="off" placeholder="Select Supplier" {...input("supplierName")} /></label>
+                        <label className={label}>{isExpense ? "Description" : "Item"}
+                          <input required list="purchase-item-suggestions" autoComplete="off" placeholder={isExpense ? "e.g. Electricity, Transport" : "Search and select a product"} {...input("item")} />
+                          {itemInvalid && <span className="mt-1 block text-[11px] font-normal text-red-600">Not in your products. Pick one from the list, or use Add Expense for non-stock costs.</span>}
+                        </label>
+                        <label className={label}>{isExpense ? "Supplier / payee" : "Supplier"}<input required={!isExpense} list="purchase-supplier-suggestions" autoComplete="off" placeholder="Select Supplier" {...input("supplierName")} /></label>
                         <button type="button" className={`${button} self-end`} onClick={() => setShowSupplierModal(true)}>Create supplier</button>
                         <label className={label}>Quantity<input type="number" min="0.000001" step="any" required {...input("quantity")} /></label>
-                        <label className={label}>Unit<input required list="purchase-unit-suggestions" autoComplete="off" placeholder="Select Unit" readOnly={!!product?.unit} {...input("units")} /></label>
+                        {!isExpense && (
+                          <label className={label}>Unit<input required list="purchase-unit-suggestions" autoComplete="off" placeholder="Select Unit" readOnly={!!product?.unit} {...input("units")} /></label>
+                        )}
                         <label className={label}>Unit cost<input type="number" min="0" step="any" required inputMode="none" aria-haspopup="dialog" onClick={openUnitCostCalculator} {...input("unitCost")} /></label>
                         <label className={label}>Status
                           <select {...input("paymentStatus")}>
@@ -1950,26 +2103,33 @@ export default function Purchase() {
                         )}
                         <label className={label}>Remarks<input {...input("remarks")} /></label>
 
-                        {/* Only when the item is not an inventory product (saved as an expense) */}
-                        {form.item.trim() && !product && (
-                          <label className={label}>Expense category<select {...input("category")}>{options(CATEGORIES)}</select></label>
+                        {isExpense && (
+                          <>
+                            <label className={label}>Expense category<select required {...input("category")}>{options(CATEGORIES)}</select></label>
+                            <label className={label}>Department
+                              <select {...input("source")}>
+                                <option value="">Unassigned / General</option>
+                                {departmentOptions.map((d) => <option key={d} value={d}>{d === "others" ? "Others" : d}</option>)}
+                              </select>
+                            </label>
+                          </>
                         )}
                         {form.category === "Wages & Salaries" && (
                           <label className={label}>Employee / Payee<input required {...input("payee")} /></label>
                         )}
-                        {/* Only when the product belongs to more than one department */}
-                        {sources.length > 1 && (
+                        {/* Stock purchases only: when the product belongs to more than one department */}
+                        {!isExpense && sources.length > 1 && (
                           <label className={label}>Department<select {...input("source")}>{options(sources)}</select></label>
                         )}
 
-                        <datalist id="purchase-item-suggestions">{purchaseItemSuggestions.map((n) => <option key={n} value={n} />)}</datalist>
+                        <datalist id="purchase-item-suggestions">{(isExpense ? expenseSuggestions : stockItemSuggestions).map((n) => <option key={n} value={n} />)}</datalist>
                         <datalist id="purchase-supplier-suggestions">{purchaseSupplierSuggestions.map((n) => <option key={n} value={n} />)}</datalist>
                         <datalist id="purchase-unit-suggestions">{units.map((n) => <option key={n} value={n} />)}</datalist>
 
                         <footer className="col-span-full space-y-3">
                           <div className="flex flex-wrap gap-2">
                             <button type="button" className={button} onClick={() => setShowPurchaseModal(false)}>Cancel</button>
-                            <button type="button" className={button} onClick={(e) => { if (e.currentTarget.form.reportValidity()) handleAddToBatch(); }}>Add item to invoice</button>
+                            <button type="button" disabled={itemInvalid} className={`${button} disabled:opacity-50`} onClick={(e) => { if (e.currentTarget.form.reportValidity()) handleAddToBatch(); }}>{isExpense ? "Add expense to list" : "Add item to invoice"}</button>
                           </div>
                           {batchItems.length > 0 && (
                             <ul className="space-y-1 text-sm">
@@ -1981,7 +2141,7 @@ export default function Purchase() {
                               ))}
                             </ul>
                           )}
-                          <button type="submit" formNoValidate={batchItems.length > 0 && !form.item.trim()} className="rounded-lg bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Save purchase</button>
+                          <button type="submit" formNoValidate={batchItems.length > 0 && !form.item.trim()} disabled={busy.purchase || itemInvalid} className="rounded-lg bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">{busy.purchase ? "Saving…" : isExpense ? "Save expense" : "Save purchase"}</button>
                         </footer>
                       </form>
                     </div>
@@ -2012,8 +2172,8 @@ export default function Purchase() {
                 </div>
                 <div className="dues-summary-grid grid gap-2 grid-cols-2 lg:grid-cols-4">
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">Purchase lines</div>
-                    <div className="mt-1 text-lg font-black text-slate-900">{duesPurchases.length}</div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">{duesGroupBy === "supplier" ? "Suppliers" : "Purchase lines"}</div>
+                    <div className="mt-1 text-lg font-black text-slate-900">{duesGroupBy === "supplier" ? duesSupplierGroups.length : duesPurchases.length}</div>
                   </div>
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Paid in view</div>
@@ -2029,6 +2189,7 @@ export default function Purchase() {
                   </div>
                 </div>
                 <div className="dues-report-toolbar grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {renderRangePicker()}
                   <label className="text-xs font-semibold text-slate-600">
                     From
                     <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
@@ -2066,6 +2227,13 @@ export default function Purchase() {
                     <input type="date" value={duesPayOnFilter} onChange={(e) => setDuesPayOnFilter(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
                   </label>
                   <label className="text-xs font-semibold text-slate-600">
+                    View
+                    <select value={duesGroupBy} onChange={(e) => setDuesGroupBy(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm">
+                      <option value="item">Per purchase item</option>
+                      <option value="supplier">Per supplier (combined)</option>
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
                     Search
                     <input type="search" value={duesQuery} onChange={(e) => setDuesQuery(e.target.value)} placeholder="Supplier, item, invoice, date" className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
                   </label>
@@ -2099,9 +2267,9 @@ export default function Purchase() {
                             className="h-4 w-4 rounded border-slate-300 text-[#14645b] focus:ring-[#14645b]"
                           />
                         </th>
-                        <th className="p-3">Purchase date</th>
+                        <th className="p-3">{duesGroupBy === "supplier" ? "Oldest purchase" : "Purchase date"}</th>
                         <th className="p-3">Supplier</th>
-                        <th className="p-3">Item / invoice</th>
+                        <th className="p-3">{duesGroupBy === "supplier" ? "Items / invoices" : "Item / invoice"}</th>
                         <th className="p-3">Total</th>
                         <th className="p-3">Paid</th>
                         <th className="p-3">Outstanding</th>
@@ -2113,7 +2281,50 @@ export default function Purchase() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {duesPurchases.map((purchase) => {
+                      {duesGroupBy === "supplier" ? duesSupplierGroups.map((group) => {
+                        const ids = group.due.map((p) => p._id);
+                        const isSelected = ids.length > 0 && ids.every((id) => selectedDuesIdSet.has(id));
+                        const badge = group.status === "paid" ? "bg-emerald-100 text-emerald-800" : group.status === "overdue" ? "bg-red-100 text-red-800" : group.status === "scheduled" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800";
+                        const itemNames = [...new Set(group.purchases.map((p) => p.item).filter(Boolean))];
+                        const invoices = [...new Set(group.purchases.map((p) => p.notes).filter(Boolean))];
+                        return (
+                          <tr key={group.key} className={isSelected ? "bg-emerald-50/40" : ""}>
+                            <td className="dues-select-col p-3">
+                              <input type="checkbox" checked={isSelected} disabled={ids.length === 0} onChange={() => toggleGroupSelection(group)} aria-label={`Select all outstanding purchases from ${group.supplierName}`} className="h-4 w-4 rounded border-slate-300 text-[#14645b] focus:ring-[#14645b] disabled:opacity-40" />
+                            </td>
+                            <td className="whitespace-nowrap p-3">{new Date(group.purchases[0].date).toLocaleDateString()}</td>
+                            <td className="p-3 font-semibold">{group.supplierName}</td>
+                            <td className="whitespace-nowrap p-3">
+                              {group.purchases.length} {group.purchases.length === 1 ? "purchase" : "purchases"}
+                              <span className="block text-xs text-slate-500">{itemNames.slice(0, 3).join(", ")}{itemNames.length > 3 ? ` +${itemNames.length - 3} more` : ""}</span>
+                              {invoices.length > 0 && <span className="block text-xs text-slate-500">Invoices: {invoices.slice(0, 3).join(", ")}{invoices.length > 3 ? ` +${invoices.length - 3}` : ""}</span>}
+                            </td>
+                            <td className="whitespace-nowrap p-3">Ksh {formatCurrency(group.total)}</td>
+                            <td className="whitespace-nowrap p-3">Ksh {formatCurrency(group.paid)}</td>
+                            <td className="whitespace-nowrap p-3 font-semibold">{formatCurrency(group.outstanding)}</td>
+                            <td className="whitespace-nowrap p-3 text-xs text-slate-700">—</td>
+                            <td className="whitespace-nowrap p-3 text-xs font-semibold text-slate-800">{group.mixedPayOn ? "Mixed" : formatScheduleDate(group.payOn)}</td>
+                            <td className="p-3">
+                              <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${badge}`}>{getDuesStatusLabel(group.status, group.payOn, todayKey)}</span>
+                            </td>
+                            <td className="p-3 text-xs text-slate-600">
+                              {group.latestPayment?.date ? new Date(group.latestPayment.date).toLocaleDateString() : "—"}
+                              {group.latestPayment?.method && <span className="block">{group.latestPayment.method}</span>}
+                            </td>
+                            <td className="p-3">
+                              <div className="flex gap-2">
+                                {group.due.length > 0 && (
+                                  <>
+                                    <button type="button" onClick={() => openGroupPaymentForm(group)} className="whitespace-nowrap rounded-lg bg-[#14645b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#10534d]">Pay all</button>
+                                    <button type="button" onClick={() => openScheduleModal(group.due)} className="rounded-lg border border-[#14645b] px-3 py-1.5 text-xs font-semibold text-[#14645b] hover:bg-[#eaf3ef]">{group.payOn ? "Reschedule" : "Schedule"}</button>
+                                  </>
+                                )}
+                                <button type="button" onClick={() => setPrintPurchase({ ...group.purchases[0], supplierName: group.supplierName, items: group.purchases })} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Print</button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      }) : duesPurchases.map((purchase) => {
                         const outstanding = getPurchaseOutstanding(purchase);
                         const latestPayment = getLatestPurchasePayment(purchase);
                         const processedOn = getPurchaseProcessedOnDate(purchase);
@@ -2143,7 +2354,7 @@ export default function Purchase() {
                             </td>
                             <td className="whitespace-nowrap p-3">{new Date(purchase.date).toLocaleDateString()}</td>
                             <td className="p-3">{purchase.supplierName || "Unspecified Supplier"}</td>
-                            <td className="p-3">
+                            <td className="p-3 whitespace-nowrap">
                               {purchase.item}
                               {purchase.notes && <span className="block text-xs text-slate-500">Invoice: {purchase.notes}</span>}
                               {purchase.paymentReference && <span className="block text-xs text-slate-500">Ref: {purchase.paymentReference}</span>}
@@ -2168,12 +2379,10 @@ export default function Purchase() {
                               {(latestPayment?.method || purchase.latestPaymentMethod) && <span className="block">{latestPayment?.method || purchase.latestPaymentMethod}</span>}
                             </td>
                             <td className="p-3">
-                              <div className="flex flex-wrap gap-2">
-                                {outstanding > 0 && (
-                                  <button type="button" onClick={() => openPaymentForm(purchase)} className="rounded-lg bg-[#14645b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#10534d]">
-                                    Record payment
-                                  </button>
-                                )}
+                              <div className="flex gap-2">
+                                <button type="button" onClick={() => setPrintPurchase(purchase)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                                  Print
+                                </button>
                                 {outstanding > 0 && (
                                   <button
                                     type="button"
@@ -2183,15 +2392,17 @@ export default function Purchase() {
                                     {payOn ? "Reschedule" : "Schedule"}
                                   </button>
                                 )}
-                                <button type="button" onClick={() => setPrintPurchase(purchase)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                                  Print
-                                </button>
+                                {outstanding > 0 && (
+                                  <button type="button" onClick={() => openPaymentForm(purchase)} className="rounded-lg bg-[#14645b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#10534d]">
+                                    Pay
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
                         );
                       })}
-                      {duesPurchases.length === 0 && (
+                      {(duesGroupBy === "supplier" ? duesSupplierGroups.length : duesPurchases.length) === 0 && (
                         <tr><td colSpan="12" className="p-6 text-center text-sm text-slate-500">No supplier purchases match these filters.</td></tr>
                       )}
                     </tbody>
@@ -2304,10 +2515,15 @@ export default function Purchase() {
                 </div>
               </div>
               <section id="payments-tab-panel" role="tabpanel" hidden={activePurchaseTab !== "payments"} className="payments-report lg:col-span-2 min-w-0 space-y-4 rounded-2xl border border-[#d6e1df] bg-white p-6 shadow-sm">
-                <div className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 border-slate-100 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h2 className="text-lg font-bold text-[#133e42]">Payments Reports</h2>
                     <p className="mt-1 text-xs text-slate-500">Filter purchases to review payment activity and purchase totals.</p>
+                    <div className="payments-report-toolbar pt-3 flex flex-wrap items-center gap-2 w-full justify-start">
+                      <button type="button" onClick={printPaymentsReport} className="rounded-lg border border-[#bdcecf] bg-white px-3 py-1.5 text-xs font-semibold text-[#133e42] hover:bg-[#eaf3ef]">Print report</button>
+                      <button type="button" onClick={downloadPaymentCSV} className="rounded-lg border border-[#bdcecf] bg-white px-3 py-1.5 text-xs font-semibold text-[#133e42] hover:bg-[#eaf3ef]">Export payments CSV</button>
+                      <button type="button" onClick={downloadPaymentPDF} className="rounded-lg bg-[#14645b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#10534d]">Export payments PDF</button>
+                    </div>
                   </div>
                   <div className="payments-summary-grid grid gap-2 grid-cols-3 border-b border-slate-100 pb-4">
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -2324,15 +2540,11 @@ export default function Purchase() {
                     </div>
                   </div>
                 </div>
+
                 {renderPurchaseFilters({
                   toolbarClass: "payments-report-toolbar",
                   gridClass: "sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5",
                 })}
-                <div className="payments-report-toolbar flex flex-wrap items-center gap-2 w-full justify-end">
-                  <button type="button" onClick={printPaymentsReport} className="rounded-lg border border-[#bdcecf] bg-white px-3 py-1.5 text-xs font-semibold text-[#133e42] hover:bg-[#eaf3ef]">Print report</button>
-                  <button type="button" onClick={downloadPaymentCSV} className="rounded-lg border border-[#bdcecf] bg-white px-3 py-1.5 text-xs font-semibold text-[#133e42] hover:bg-[#eaf3ef]">Export payments CSV</button>
-                  <button type="button" onClick={downloadPaymentPDF} className="rounded-lg bg-[#14645b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#10534d]">Export payments PDF</button>
-                </div>
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full min-w-[1000px] text-left text-sm">
                     <thead className="bg-[#eaf3ef] text-xs uppercase text-slate-600">
@@ -2506,32 +2718,36 @@ export default function Purchase() {
 
               <div className="flex gap-2 pt-2 justify-end">
                 <button type="button" onClick={() => setShowSupplierModal(false)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-sm font-semibold">Cancel</button>
-                <button type="submit" className="px-4 py-2 bg-[#14645b] text-white rounded-xl hover:bg-[#10534d] transition text-sm font-semibold">Save Supplier</button>
+                <button type="submit" disabled={busy.supplier} className="px-4 py-2 bg-[#14645b] text-white rounded-xl hover:bg-[#10534d] transition text-sm font-semibold disabled:opacity-60">{busy.supplier ? "Saving…" : "Save Supplier"}</button>
               </div>
             </form>
           </div>
         )}
-        {paymentPurchase && (
+        {(paymentPurchase || paymentGroup) && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
             <form onSubmit={saveSupplierPayment} className="w-full max-w-md space-y-4 rounded-2xl border border-[#d6e1df] bg-white p-6 shadow-xl">
               <div className="flex items-start justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="font-bold text-slate-900">Record supplier payment</h3>
-                  <p className="mt-1 text-xs text-slate-500">{paymentPurchase.supplierName} · {paymentPurchase.item}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {paymentGroup
+                      ? `${paymentGroup.supplierName} · ${paymentGroup.due.length} ${paymentGroup.due.length === 1 ? "purchase" : "purchases"} in view`
+                      : `${paymentPurchase.supplierName} · ${paymentPurchase.item}`}
+                  </p>
                   <p className="mt-1 text-sm font-semibold text-amber-800">
-                    Outstanding Ksh {formatCurrency(getPurchaseOutstanding(paymentPurchase))}
+                    Outstanding Ksh {formatCurrency(paymentDueTotal)}
                   </p>
                 </div>
-                <button type="button" onClick={() => setPaymentPurchase(null)} className="text-slate-400 hover:text-slate-700" aria-label="Close payment form">✕</button>
+                <button type="button" onClick={() => closePayment()} className="text-slate-400 hover:text-slate-700" aria-label="Close payment form">✕</button>
               </div>
               <label className="block text-xs font-semibold text-slate-600">
-                Amount paid (Ksh)
+                Amount paid (Ksh){paymentGroup ? " — full amount clears every purchase listed" : ""}
                 <input
                   autoFocus
                   required
                   type="number"
                   min="0.01"
-                  max={getPurchaseOutstanding(paymentPurchase)}
+                  max={paymentDueTotal}
                   step="0.01"
                   value={paymentForm.amount}
                   onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
@@ -2558,8 +2774,8 @@ export default function Purchase() {
                 <input value={paymentForm.reference} onChange={(e) => setPaymentForm({ ...paymentForm, reference: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
               </label>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setPaymentPurchase(null)} className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancel</button>
-                <button type="submit" className="rounded-xl bg-[#14645b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#10534d]">Save payment</button>
+                <button type="button" onClick={() => closePayment()} className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancel</button>
+                <button type="submit" disabled={busy.payment} className="rounded-xl bg-[#14645b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#10534d] disabled:opacity-60">{busy.payment ? "Saving…" : "Save payment"}</button>
               </div>
             </form>
           </div>

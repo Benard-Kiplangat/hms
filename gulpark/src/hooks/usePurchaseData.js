@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { db } from "../db";
 import { createSyncId, queueSyncDoc } from "../utils/syncQueue";
+import { loadPurchasesInRange } from "../utils/loadPurchases";
 import {
   getProductSources,
   getProductStockBySource,
@@ -36,17 +37,21 @@ export function usePurchaseData() {
     }
   };
 
-  const loadPurchases = async () => {
+  const localKey = (date) => date.toLocaleDateString("en-CA");
+  const rangeRef = useRef({ dateFrom, dateTo });
+  rangeRef.current = { dateFrom, dateTo };
+  const purchaseLoadId = useRef(0);
+
+  // Loads only what the screen needs: the selected range plus this week and this month (for the metrics).
+  const loadPurchases = async (from = rangeRef.current.dateFrom, to = rangeRef.current.dateTo) => {
+    const requestId = ++purchaseLoadId.current;
     try {
-      const res = await db.allDocs({
-        include_docs: true,
-        startkey: "purchase:",
-        endkey: "purchase:\uffff",
-      });
-      const purchases = res.rows
-        .map((r) => r.doc)
-        .filter((d) => d && d.type === "purchase");
-      setPurchaseHistory(purchases.sort((a, b) => new Date(b.date) - new Date(a.date)));
+      const now = new Date();
+      const earliest = [from, localKey(new Date(now.getFullYear(), now.getMonth(), 1)), localKey(startOfWeek(now))]
+        .filter(Boolean).sort()[0];
+      const latest = [to, localKey(now)].filter(Boolean).sort().slice(-1)[0];
+      const purchases = await loadPurchasesInRange(db, earliest, latest);
+      if (requestId === purchaseLoadId.current) setPurchaseHistory(purchases);
     } catch (e) {
       console.error("Failed to load purchase history", e);
     }
@@ -57,12 +62,20 @@ export function usePurchaseData() {
   };
 
   useEffect(() => {
-    loadData();
+    loadProducts();
   }, []);
 
   useEffect(() => {
-    const handleDataRefresh = () => {
-      loadData();
+    loadPurchases(dateFrom, dateTo);
+  }, [dateFrom, dateTo]);
+
+  useEffect(() => {
+    // Reload only what changed: a sale or stock change no longer re-reads every purchase.
+    const handleDataRefresh = (event) => {
+      const types = event?.detail?.types;
+      const everything = !Array.isArray(types) || types.length === 0;
+      if (everything || types.includes("product")) loadProducts();
+      if (everything || types.includes("purchase")) loadPurchases();
     };
 
     window.addEventListener("bosco:db-changed", handleDataRefresh);
@@ -71,7 +84,7 @@ export function usePurchaseData() {
 
   const createPurchaseRecord = async ({ productId, name, quantity, costPrice }) => {
     const record = {
-      _id: `purchase:${Date.now()}:${Math.floor(Math.random() * 1000)}`,
+      _id: `purchase:${localKey(new Date())}:${Date.now()}:${Math.floor(Math.random() * 1000)}`,
       type: "purchase",
       productId,
       name,
@@ -143,7 +156,7 @@ export function usePurchaseData() {
       }
       throw error;
     }
-    await loadData();
+    await loadProducts();
     window.dispatchEvent(new CustomEvent("bosco:db-changed", {
       detail: { types: ["product"] },
     }));
@@ -217,7 +230,7 @@ export function usePurchaseData() {
       }
     }
 
-    await loadData();
+    await loadProducts();
     return processedCount;
   };
 

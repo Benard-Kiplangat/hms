@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const { registerRemoteDbRoutes } = require("./remoteDBServer");
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
@@ -222,25 +223,25 @@ let loadTimeout;
 let backupInterval;
 
 function startServer() {
-
     return new Promise((resolve, reject) => {
-
         const server = express();
 
+        // Allow JSON requests
+        server.use(express.json({ limit: "10mb" }));
+
+        // Register remote database routes using the EXISTING mysqlService
+        registerRemoteDbRoutes(server, mysqlService);
+
+        // Serve your existing frontend
         server.use(express.static(appRoot));
 
         expressServer = server.listen(8080, "127.0.0.1", () => {
-
             webUrl = "http://127.0.0.1:8080";
-
             console.log("Server started:", webUrl);
-
             resolve();
-
         });
 
         expressServer.on("error", reject);
-
     });
 }
 
@@ -319,7 +320,6 @@ function showLoadingScreen() {
             <p id="error"></p>
 
             <div class="actions" id="actions">
-                <a href="bosco://reload">Reload POS</a>
                 <a class="secondary" href="bosco://restart">Restart app</a>
             </div>
         </body>
@@ -379,7 +379,7 @@ function updateLoadingScreen(title, message, failed = false) {
 
         document.getElementById('actions').style.display =
             ${safely(failed ? 'block' : 'none')};
-    `).catch(() => {});
+    `).catch(() => { });
 
 }
 
@@ -388,6 +388,9 @@ function updateLoadingScreen(title, message, failed = false) {
 // --------------------------------------------------
 
 function loadPos() {
+
+    console.log("loadPos URL:", webUrl);
+    console.log("loadPos type:", typeof webUrl);
 
     if (!mainWindow || mainWindow.isDestroyed()) return;
 

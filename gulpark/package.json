@@ -1,12 +1,12 @@
 {
-  "name": "GulparkHotel-HMS",
-  "version": "0.3.9",
+  "name": "PalmOfJoy-HMS",
+  "version": "0.4.1",
   "author": "Benard Kiplangat",
   "description": "HMS application for an hotel enterprise",
   "main": "electron/main.js",
   "scripts": {
     "dev": "vite",
-    "build": "vite build --outDir \"C:\\Users\\Ben\\Documents\\gulpark\"",
+    "build": "vite build --outDir \"C:\\Users\\Ben\\Documents\\palmofjoy\"",
     "build:android:web": "vite build --outDir zip\\dist",
     "build:android": "npm run build:android:web && npx cap sync android",
     "android:debug": "npm run build:android && cd android && gradlew.bat assembleDebug",
