@@ -2523,7 +2523,7 @@ export default function Purchase() {
                 return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3" onClick={(e) => { if (e.target === e.currentTarget) setShowExpenseModal(false); }}>
                   <form onSubmit={handleExpenseSubmit} className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
                     <div className="flex items-center justify-between"><h2 className="text-lg font-bold text-slate-900">{editingExpense ? "Edit expense" : "Add expense"}</h2><button type="button" onClick={() => setShowExpenseModal(false)} className="rounded-lg px-3 py-1 text-slate-500 hover:bg-slate-100">✕</button></div>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-2 gap-4">
                       <label className={label}>Date<input required type="date" className={field} value={expenseForm.date} onChange={(e) => setField("date", e.target.value)} /></label>
                       <label className={label}>Amount (KSh)<input required min="0.01" step="0.01" type="number" className={field} placeholder="0.00" value={expenseForm.amount} onChange={(e) => setField("amount", e.target.value)} /></label>
                       <label className={label}>Expense type<input required list="expense-type-suggestions" className={field} placeholder="e.g. Electricity, Transport" value={expenseForm.expenseType} onChange={(e) => setField("expenseType", e.target.value)} /><datalist id="expense-type-suggestions">{expenseTypes.map((v) => <option key={v} value={v} />)}</datalist></label>

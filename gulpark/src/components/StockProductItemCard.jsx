@@ -60,10 +60,10 @@ export default function StockProductItemCard({
           </span>
           <span
             className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${isOutOfStock
-                ? "bg-rose-100 text-rose-700"
-                : isLowStock
-                  ? "bg-amber-100 text-amber-800"
-                  : "bg-slate-100 text-slate-700"
+              ? "bg-rose-100 text-rose-700"
+              : isLowStock
+                ? "bg-amber-100 text-amber-800"
+                : "bg-slate-100 text-slate-700"
               }`}
           >
             {isOutOfStock
@@ -81,7 +81,7 @@ export default function StockProductItemCard({
         <div className="text-xs text-slate-500">
           {sources.map((source) => (
             <span key={source} className="mr-3 capitalize">
-              {source}: <strong>{getSourceStock(product, source)} {unit}</strong>
+              {source}: <strong>{getSourceStock(product, source).toFixed(2)} {unit}</strong>
             </span>
           ))}
         </div>
